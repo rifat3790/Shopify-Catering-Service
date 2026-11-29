@@ -15,6 +15,7 @@ import {
   Calendar,
   AlertTriangle
 } from 'lucide-react';
+import { subscribeLiveChange } from '@/lib/liveSync';
 
 export default function DailyDutyNotificationDialog() {
   const { user } = useAuth();
@@ -75,7 +76,11 @@ export default function DailyDutyNotificationDialog() {
 
     check();
     const timer = setInterval(check, 60000);
-    return () => { cancelled = true; clearInterval(timer); };
+    // Live: show the popup as soon as an admin assigns today's duty
+    const unsubscribeLive = subscribeLiveChange((topics) => {
+      if (topics.has('duty')) check();
+    });
+    return () => { cancelled = true; clearInterval(timer); unsubscribeLive(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.email, user?.uid]);
 

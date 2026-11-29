@@ -53,6 +53,7 @@ import {
   ChevronRight,
   Bot
 } from 'lucide-react';
+import { useLiveRefresh } from '@/lib/liveSync';
 
 function SuperAdminDashboardContent() {
   const { user } = useAuth();
@@ -138,6 +139,8 @@ function SuperAdminDashboardContent() {
   } | null>(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
 
+  const permsDirtyRef = React.useRef(false);
+
   const fetchUsers = async (silent = false) => {
     if (!silent && (!users || users.length === 0)) {
       setLoading(true);
@@ -145,8 +148,8 @@ function SuperAdminDashboardContent() {
     try {
       const [uRes, rRes, pRes] = await Promise.all([
         fetch(`/api/users?t=${Date.now()}`, { cache: 'no-store' }),
-        fetch('/api/auth/reset-password', { cache: 'no-store' }),
-        fetch('/api/admin/permissions', { cache: 'no-store' }),
+        fetch(`/api/auth/reset-password?t=${Date.now()}`, { cache: 'no-store' }),
+        fetch(`/api/admin/permissions?t=${Date.now()}`, { cache: 'no-store' }),
       ]);
 
       if (uRes.ok) {
@@ -166,7 +169,8 @@ function SuperAdminDashboardContent() {
 
       if (pRes.ok) {
         const pJson = await pRes.json();
-        if (pJson.success && pJson.data) {
+        // Never overwrite permission toggles the super admin hasn't saved yet
+        if (pJson.success && pJson.data && !permsDirtyRef.current) {
           setRoutePerms(pJson.data);
         }
       }
@@ -178,6 +182,7 @@ function SuperAdminDashboardContent() {
   };
 
   const handleToggleRoute = (role: 'admin' | 'user', route: string) => {
+    permsDirtyRef.current = true;
     setRoutePerms(prev => {
       const currentList = prev[role] || [];
       const hasRoute = currentList.includes(route);
@@ -201,6 +206,7 @@ function SuperAdminDashboardContent() {
         }),
       });
       if (res.ok) {
+        permsDirtyRef.current = false;
         setClientCache('route_perms', routePerms);
         toast.success(language === 'bn' ? 'রুট পারমিশন সফলভাবে সেভ করা হয়েছে!' : 'Route permissions saved successfully!', 'Permissions Saved');
         setPermsMessage(language === 'bn' ? '✓ রুট পারমিশন সফলভাবে সেভ করা হয়েছে!' : '✓ Route permissions saved successfully!');
@@ -347,10 +353,10 @@ function SuperAdminDashboardContent() {
   };
 
   // User Audit Logs Handlers
-  const fetchAuditLogs = async () => {
-    setLoadingAudit(true);
+  const fetchAuditLogs = async (silent = false) => {
+    if (!silent) setLoadingAudit(true);
     try {
-      const res = await fetch('/api/audit/log?limit=250');
+      const res = await fetch(`/api/audit/log?limit=250&t=${Date.now()}`, { cache: 'no-store' });
       const json = await res.json();
       if (json.success && Array.isArray(json.data)) {
         setAuditLogs(json.data);
@@ -378,10 +384,10 @@ function SuperAdminDashboardContent() {
   };
 
   // Daily Duty Rotation Handlers
-  const fetchDuties = async () => {
-    setLoadingDuties(true);
+  const fetchDuties = async (silent = false) => {
+    if (!silent) setLoadingDuties(true);
     try {
-      const res = await fetch('/api/duty');
+      const res = await fetch(`/api/duty?t=${Date.now()}`, { cache: 'no-store' });
       const json = await res.json();
       if (json.success && Array.isArray(json.data)) {
         setDuties(json.data);
@@ -478,6 +484,11 @@ function SuperAdminDashboardContent() {
       fetchDuties();
     }
   }, [superTab]);
+
+  // Live updates: members / permissions / reset requests, plus the open audit or duty tab
+  useLiveRefresh(['users', 'permissions'], () => fetchUsers(true));
+  useLiveRefresh(['audit'], () => fetchAuditLogs(true), { enabled: superTab === 'audit' });
+  useLiveRefresh(['duty'], () => fetchDuties(true), { enabled: superTab === 'duties' });
 
   const handleDeleteMember = async () => {
     if (!deleteModalUser) return;

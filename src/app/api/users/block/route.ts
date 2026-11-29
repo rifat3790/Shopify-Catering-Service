@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/serverAuth';
 import { toggleBlockUser } from '@/lib/dataStore';
+import { markChanged } from '@/lib/liveSyncServer';
 
 export async function POST(request: Request) {
   const __auth = await requireAdmin(request);
@@ -25,6 +26,7 @@ export async function POST(request: Request) {
     }
 
     const result = await toggleBlockUser(currentUserId, targetUserId);
+    await markChanged('users');
     return NextResponse.json({ success: true, ...result });
   } catch (error: any) {
     return NextResponse.json(

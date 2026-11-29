@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/serverAuth';
+import { markChanged } from '@/lib/liveSyncServer';
 import { 
   createPasswordResetRequest, 
   getActivePasswordResetRequests, 
@@ -37,6 +38,7 @@ export async function POST(request: Request) {
       const resetReq: any = await createPasswordResetRequest(email.trim());
       // Never expose the verification code to the requester — only admins may see it.
       const { code: _hidden, ...safeReq } = resetReq || {};
+      await markChanged('users'); // admin dashboards list reset requests live
       return NextResponse.json({
         success: true,
         data: safeReq,
@@ -52,6 +54,7 @@ export async function POST(request: Request) {
         );
       }
       const result = await verifyAndResetPassword(email.trim(), code.trim(), newPassword);
+      await markChanged('users'); // admin dashboards list reset requests live
       return NextResponse.json({ success: true, message: result.message });
     }
 
@@ -65,6 +68,7 @@ export async function POST(request: Request) {
         );
       }
       await cancelPasswordResetRequest(requestId);
+      await markChanged('users'); // admin dashboards list reset requests live
       return NextResponse.json({ success: true, message: 'Reset request cancelled' });
     }
 

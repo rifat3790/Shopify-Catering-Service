@@ -42,6 +42,7 @@ import {
   ShoppingBag,
   UserCheck
 } from 'lucide-react';
+import { useLiveRefresh } from '@/lib/liveSync';
 
 function AdminPageContent() {
   const { user } = useAuth();
@@ -154,10 +155,10 @@ function AdminPageContent() {
   const fetchAdminData = async () => {
     try {
       const [ordRes, menuRes, userRes, resetRes] = await Promise.all([
-        fetch('/api/orders'),
-        fetch('/api/menu'),
-        fetch('/api/users'),
-        fetch('/api/auth/reset-password')
+        fetch(`/api/orders?t=${Date.now()}`, { cache: 'no-store' }),
+        fetch(`/api/menu?t=${Date.now()}`, { cache: 'no-store' }),
+        fetch(`/api/users?t=${Date.now()}`, { cache: 'no-store' }),
+        fetch(`/api/auth/reset-password?t=${Date.now()}`, { cache: 'no-store' })
       ]);
 
       if (ordRes.ok) {
@@ -221,8 +222,8 @@ function AdminPageContent() {
     });
   };
 
-  const fetchDuties = async () => {
-    setLoadingDuties(true);
+  const fetchDuties = async (silent = false) => {
+    if (!silent) setLoadingDuties(true);
     try {
       const res = await fetch(`/api/duty?t=${Date.now()}`, { cache: 'no-store' });
       const json = await res.json();
@@ -301,6 +302,10 @@ function AdminPageContent() {
     fetchAdminData();
     fetchDuties();
   }, []);
+
+  // Live: orders, menu, wallets and reset requests from any user appear without refresh
+  useLiveRefresh(['orders', 'menu', 'users'], fetchAdminData);
+  useLiveRefresh(['duty'], () => fetchDuties(true));
 
   const handleUpdateStatus = async (id: string, newStatus: OrderData['status']) => {
     setOrders(prev => prev.map(o => (o._id === id) ? { ...o, status: newStatus } : o));

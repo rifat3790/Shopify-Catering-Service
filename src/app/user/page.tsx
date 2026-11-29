@@ -34,6 +34,7 @@ import {
   X,
   Palette
 } from 'lucide-react';
+import { useLiveRefresh } from '@/lib/liveSync';
 
 function UserDashboardContent() {
   const { user, refreshUser, updateLocalUserProfile } = useAuth();
@@ -143,6 +144,9 @@ function UserDashboardContent() {
   useEffect(() => {
     loadUserData(true);
   }, [user?.uid, user?.email]);
+
+  // Live: orders / wallet changes made anywhere show up without refresh
+  useLiveRefresh(['orders', 'users'], () => loadUserData(true), { enabled: Boolean(user) });
 
   // Target User determination: either inspected member or current logged in user
   const inspectedMember = useMemo(() => {

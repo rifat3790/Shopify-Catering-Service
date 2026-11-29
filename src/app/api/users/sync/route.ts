@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getRequester, isAdminRole, isSelf, unauthorized, forbidden } from '@/lib/serverAuth';
 import { syncUser } from '@/lib/dataStore';
+import { markChanged } from '@/lib/liveSyncServer';
 
 export async function POST(request: Request) {
   try {
@@ -19,6 +20,11 @@ export async function POST(request: Request) {
     }
 
     const user = await syncUser({ uid, name, email, avatar, allowRevive });
+    // Runs on every sign-in, so only announce a change when an admin added / revived someone else.
+    // Brand-new self sign-ups are announced inside syncUser() at the moment the account is created.
+    if (!isSelf(who, email, uid)) {
+      await markChanged('users');
+    }
     return NextResponse.json({ success: true, data: user });
   } catch (error: any) {
     return NextResponse.json(

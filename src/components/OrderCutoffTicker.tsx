@@ -5,6 +5,7 @@ import { Clock, X } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useTheme } from '@/context/ThemeContext';
 import { isLightColor } from '@/lib/themeConstants';
+import { subscribeLiveChange } from '@/lib/liveSync';
 
 function formatCutoff12Hour(hhmm: string): string {
   const [h, m] = (hhmm || '09:20').split(':').map(Number);
@@ -65,6 +66,10 @@ export default function OrderCutoffTicker() {
 
     const onControlUpdate = () => fetchStatus();
     window.addEventListener('orderControlUpdated', onControlUpdate);
+    // Live: admin opened / closed orders or changed the cutoff time
+    const unsubscribeLive = subscribeLiveChange((topics) => {
+      if (topics.has('settings')) fetchStatus();
+    });
 
     const statusTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
@@ -73,6 +78,7 @@ export default function OrderCutoffTicker() {
     const onVisible = () => { if (!document.hidden) fetchStatus(); };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
+      unsubscribeLive();
       window.removeEventListener('orderControlUpdated', onControlUpdate);
       document.removeEventListener('visibilitychange', onVisible);
       clearInterval(statusTimer);

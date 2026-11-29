@@ -3,6 +3,8 @@ import { updateOrder, deleteOrder } from '@/lib/dataStore';
 import { authorizeOrderModify, stripPrivilegedOrderFields } from '@/lib/orderAccess';
 import { connectToDatabase } from '@/lib/mongodb';
 import Order from '@/lib/models/Order';
+import { markChanged } from '@/lib/liveSyncServer';
+import { notifyOrderUpdated, notifyOrderDeleted, findOrderSnapshot } from '@/lib/notificationService';
 
 export async function GET(
   request: Request,
@@ -32,10 +34,13 @@ export async function PUT(
     const who = await authorizeOrderModify(request, id);
     if (who instanceof NextResponse) return who;
     const body = await request.json();
-    const updated = await updateOrder(id, stripPrivilegedOrderFields(who, body));
+    const safeUpdates = stripPrivilegedOrderFields(who, body);
+    const updated = await updateOrder(id, safeUpdates);
     if (!updated) {
       return NextResponse.json({ success: false, error: 'Order not found' }, { status: 404 });
     }
+    await markChanged('orders', 'users');
+    await notifyOrderUpdated(updated, safeUpdates);
     return NextResponse.json({ success: true, data: updated });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
@@ -50,10 +55,13 @@ export async function DELETE(
     const { id } = await params;
     const who = await authorizeOrderModify(request, id);
     if (who instanceof NextResponse) return who;
+    const snapshot = await findOrderSnapshot(id);
     const ok = await deleteOrder(id);
     if (!ok) {
       return NextResponse.json({ success: false, error: 'Order not found or already deleted' }, { status: 404 });
     }
+    await markChanged('orders', 'users');
+    await notifyOrderDeleted(snapshot);
     return NextResponse.json({ success: true, message: 'Order deleted successfully' });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

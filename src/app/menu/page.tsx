@@ -24,6 +24,7 @@ import {
   EyeOff,
   RefreshCw
 } from 'lucide-react';
+import { useLiveRefresh } from '@/lib/liveSync';
 
 function MenuPageContent() {
   const { user } = useAuth();
@@ -60,7 +61,7 @@ function MenuPageContent() {
       setLoading(true);
     }
     try {
-      const res = await fetch('/api/menu');
+      const res = await fetch(`/api/menu?t=${Date.now()}`, { cache: 'no-store' });
       const data = await res.json();
       if (data.success && data.data) {
         setMenuItems(data.data);
@@ -76,6 +77,9 @@ function MenuPageContent() {
   useEffect(() => {
     loadMenu(true);
   }, []);
+
+  // Live: dishes added / edited / removed by an admin appear without refresh
+  useLiveRefresh(['menu'], () => loadMenu(true));
 
   const categories = React.useMemo(() => {
     const baseCats = ['Refreshments', 'Lunch', 'Beverages', 'Executive Catering', 'Dessert'];

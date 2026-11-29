@@ -1,0 +1,61 @@
+import { connectToDatabase } from './mongodb';
+import Setting from './models/Setting';
+import { LIVE_TOPICS, LiveTopic, LiveVersions } from './liveTopics';
+
+export type { LiveTopic, LiveVersions };
+
+/**
+ * Server-side change feed for live (no-refresh) updates.
+ *
+ * Every mutating API route calls markChanged('orders', ...) after a successful write.
+ * Each topic keeps a version stamp in one small MongoDB document; clients poll /api/sync
+ * and silently re-fetch only the topics whose stamp changed.
+ */
+
+const DOC_KEY = 'live_sync_versions';
+
+// Fallback for when MongoDB is unreachable (single instance / local dev)
+const g = globalThis as unknown as { __liveSyncMem?: LiveVersions };
+const memVersions: LiveVersions = g.__liveSyncMem || (g.__liveSyncMem = {});
+
+/** Records that data for the given topics changed. Never throws — a write must not fail because of this. */
+export async function markChanged(...topics: LiveTopic[]): Promise<void> {
+  const unique = Array.from(new Set(topics)).filter((t) => (LIVE_TOPICS as readonly string[]).includes(t));
+  if (unique.length === 0) return;
+
+  // Monotonic stamp: never goes backwards even if two instances race
+  const stamp = Date.now();
+  const $max: Record<string, number> = {};
+  for (const t of unique) {
+    memVersions[t] = Math.max(stamp, (memVersions[t] || 0) + 1);
+    $max[`value.${t}`] = memVersions[t]!;
+  }
+
+  try {
+    const conn = await connectToDatabase();
+    if (!conn || !Setting) return;
+    await Setting.updateOne({ key: DOC_KEY }, { $max }, { upsert: true });
+  } catch (err) {
+    console.warn('markChanged failed:', err);
+  }
+}
+
+/** Current version stamps for every topic. */
+export async function getVersions(): Promise<LiveVersions> {
+  try {
+    const conn = await connectToDatabase();
+    if (conn && Setting) {
+      const doc: any = await Setting.findOne({ key: DOC_KEY }, { value: 1 }).lean();
+      const value: LiveVersions = (doc && doc.value) || {};
+      const out: LiveVersions = {};
+      for (const t of LIVE_TOPICS) {
+        const v = Math.max(Number(value[t]) || 0, memVersions[t] || 0);
+        if (v) out[t] = v;
+      }
+      return out;
+    }
+  } catch (err) {
+    console.warn('getVersions fallback:', err);
+  }
+  return { ...memVersions };
+}

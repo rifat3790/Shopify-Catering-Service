@@ -22,6 +22,7 @@ import {
   PlusSquare,
   ArrowRight
 } from 'lucide-react';
+import { useLiveRefresh } from '@/lib/liveSync';
 
 const cashPresets = [20, 30, 50, 100, 200, 500, 1000];
 
@@ -48,22 +49,28 @@ function PosPageContent() {
   const [customItemName, setCustomItemName] = useState('');
   const [customItemPrice, setCustomItemPrice] = useState<number>(0);
 
-  useEffect(() => {
+  const loadPosData = () =>
     Promise.all([
-      fetch('/api/menu').then(r => r.json()),
-      fetch('/api/users').then(r => r.json())
+      fetch(`/api/menu?t=${Date.now()}`, { cache: 'no-store' }).then(r => r.json()),
+      fetch(`/api/users?t=${Date.now()}`, { cache: 'no-store' }).then(r => r.json())
     ]).then(([mRes, uRes]) => {
-      if (mRes.success && mRes.data) {
+      if (mRes?.success && mRes.data) {
         setMenuItems(mRes.data);
         setClientCache('menu_items', mRes.data);
       }
-      if (uRes.success && uRes.data) {
+      if (uRes?.success && Array.isArray(uRes.data)) {
         setMembers(uRes.data);
         setClientCache('members_list', uRes.data);
-        if (uRes.data.length > 0 && customer === 'Customer') setCustomer(uRes.data[0].name);
+        if (uRes.data.length > 0) setCustomer(prev => (prev === 'Customer' ? uRes.data[0].name : prev));
       }
     }).catch(err => console.warn(err));
+
+  useEffect(() => {
+    loadPosData();
   }, []);
+
+  // Live: menu changes and member wallet balances stay current without refresh
+  useLiveRefresh(['menu', 'users'], loadPosData);
 
   const totalBill = Object.values(cart).reduce((sum, item) => sum + item.price * item.qty, 0);
   const changeToReturn = tenderedCash >= totalBill ? tenderedCash - totalBill : 0;

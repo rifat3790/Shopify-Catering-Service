@@ -5,6 +5,7 @@ import Order from '@/lib/models/Order';
 import MenuItem from '@/lib/models/MenuItem';
 import User from '@/lib/models/User';
 import { SUPER_ADMIN_EMAIL } from '@/lib/types';
+import { markChanged } from '@/lib/liveSyncServer';
 
 export async function POST(request: Request) {
   const __auth = await requireSuperAdmin(request);
@@ -35,6 +36,7 @@ export async function POST(request: Request) {
       );
     }
 
+    await markChanged('orders', 'users', 'menu', 'settings', 'duty', 'permissions', 'telegram', 'audit');
     return NextResponse.json({
       success: true,
       message: 'System reset to clean dynamic state! Ready for dynamic menu & real orders.',

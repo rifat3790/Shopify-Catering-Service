@@ -35,6 +35,8 @@ import {
   Palette
 } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
+import { useLiveRefresh } from '@/lib/liveSync';
+import NotificationBell from './NotificationBell';
 
 interface SidebarProps {
   onOpenNewOrder?: () => void;
@@ -60,7 +62,7 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
     evaluation?: any;
   } | null>(null);
 
-  useEffect(() => {
+  const fetchRoutePerms = () =>
     fetch(`/api/admin/permissions?t=${Date.now()}`, { cache: 'no-store' })
       .then(r => r.json())
       .then(data => {
@@ -71,16 +73,22 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
       })
       .catch(() => {});
 
-    const fetchOrderControl = () => {
-      fetch('/api/settings/orders')
-        .then(r => r.json())
-        .then(res => {
-          if (res.success && res.data) {
-            setOrderControl(res.data);
-          }
-        })
-        .catch(() => {});
-    };
+  const fetchOrderControl = () =>
+    fetch(`/api/settings/orders?t=${Date.now()}`, { cache: 'no-store' })
+      .then(r => r.json())
+      .then(res => {
+        if (res.success && res.data) {
+          setOrderControl(res.data);
+        }
+      })
+      .catch(() => {});
+
+  // Live: menu visibility and order open/closed state follow admin changes without refresh
+  useLiveRefresh(['permissions'], fetchRoutePerms);
+  useLiveRefresh(['settings'], fetchOrderControl);
+
+  useEffect(() => {
+    fetchRoutePerms();
     fetchOrderControl();
     const timer = setInterval(fetchOrderControl, 30000);
 
@@ -260,6 +268,7 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
+                <NotificationBell variant="compact" />
                 <button
                   type="button"
                   onClick={() => setIsThemeModalOpen(true)}
@@ -481,6 +490,8 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
         </Link>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Notifications for Mobile */}
+          <NotificationBell />
           {/* Theme Palette Button for Mobile */}
           <button
             onClick={() => setIsThemeModalOpen(true)}

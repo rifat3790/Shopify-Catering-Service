@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/serverAuth';
 import { getUserById, updateUserRole, updateUserBalance, updateUserDue, deleteUser } from '@/lib/dataStore';
+import { markChanged } from '@/lib/liveSyncServer';
 
 export async function GET(
   request: Request,
@@ -37,12 +38,14 @@ export async function PUT(
         return NextResponse.json({ success: false, error: 'Only the super admin can change roles.' }, { status: 403 });
       }
       const updated = await updateUserRole(id, body.role, body.email);
+      await markChanged('users', 'orders');
       return NextResponse.json({ success: true, data: updated });
     }
 
     if (body.dueAmount !== undefined || body.dueAction === 'clear') {
       const dAct = body.dueAction === 'clear' ? 'clear' : (body.dueAction === 'deduct' ? 'deduct' : (body.dueAction === 'add' ? 'add' : 'set'));
       const updated = await updateUserDue(id, Number(body.dueAmount) || 0, dAct);
+      await markChanged('users', 'orders');
       return NextResponse.json({ success: true, data: updated });
     }
 
@@ -50,6 +53,7 @@ export async function PUT(
     if (amount !== undefined) {
       const act = body.action === 'deduct' ? 'deduct' : (body.action === 'set' ? 'set' : 'add');
       const updated = await updateUserBalance(id, Number(amount), act);
+      await markChanged('users', 'orders');
       return NextResponse.json({ success: true, data: updated });
     }
 
@@ -77,6 +81,7 @@ export async function DELETE(
     if (!deleted) {
       return NextResponse.json({ success: false, error: 'User not found or already deleted' }, { status: 404 });
     }
+    await markChanged('users', 'orders');
     return NextResponse.json({ 
       success: true, 
       message: 'Member profile permanently deleted from database and auth' 

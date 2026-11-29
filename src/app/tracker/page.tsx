@@ -15,6 +15,7 @@ import { OrderData } from '@/lib/types';
 import { getClientCache, setClientCache, clearClientCache } from '@/lib/clientCache';
 import { filterOrdersByDate, calculateStatsFromOrders, DateFilterType } from '@/lib/dateFilterUtils';
 import { TableProperties, RefreshCw } from 'lucide-react';
+import { useLiveRefresh } from '@/lib/liveSync';
 
 function TrackerContent() {
   const { language } = useLanguage();
@@ -38,8 +39,8 @@ function TrackerContent() {
   const fetchTrackerData = async () => {
     try {
       const [ordersRes, usersRes] = await Promise.all([
-        fetch('/api/orders'),
-        fetch('/api/users')
+        fetch(`/api/orders?t=${Date.now()}`, { cache: 'no-store' }),
+        fetch(`/api/users?t=${Date.now()}`, { cache: 'no-store' })
       ]);
       if (ordersRes.ok) {
         const oData = await ordersRes.json();
@@ -65,12 +66,16 @@ function TrackerContent() {
 
   useEffect(() => {
     fetchTrackerData();
+    // Safety net only — live updates arrive through useLiveRefresh below
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       fetchTrackerData();
-    }, 20000);
+    }, 60000);
     return () => clearInterval(interval);
   }, []);
+
+  // Live: new / edited / deleted orders and wallet changes from any user appear without refresh
+  useLiveRefresh(['orders', 'users'], fetchTrackerData);
 
   // Filter orders by date
   const filteredOrders = useMemo(() => {

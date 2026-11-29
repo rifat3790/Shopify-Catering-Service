@@ -8,6 +8,8 @@ import {
   deleteDailyDuty 
 } from '@/lib/dataStore';
 import { notifyDutyIfDue } from '@/lib/telegramService';
+import { markChanged } from '@/lib/liveSyncServer';
+import { createNotification } from '@/lib/notificationService';
 
 // GET: fetch duties (all or for a specific date)
 export async function GET(request: Request) {
@@ -82,6 +84,16 @@ export async function POST(request: Request) {
     // Telegram alert: sent now if the duty is for today (once per assignee); future duties are sent on their day by the scheduler
     await notifyDutyIfDue(duty).catch((e) => console.warn('Telegram duty notify skipped:', e));
 
+    await markChanged('duty');
+    await createNotification({
+      type: 'duty',
+      title: 'Catering duty assigned',
+      message: `${duty.assignedUserName} is on catering duty for ${date}`,
+      actorName: duty.assignedUserName,
+      actorEmail: duty.assignedUserEmail,
+      actorAvatar: duty.assignedUserAvatar || '',
+      link: '/user',
+    });
     return NextResponse.json({
       success: true,
       data: duty,
@@ -110,6 +122,7 @@ export async function PATCH(request: Request) {
     }
 
     const updated = await updateDailyDutyStatus(target, status, acknowledged);
+    await markChanged('duty');
     return NextResponse.json({
       success: true,
       data: updated,
@@ -139,6 +152,7 @@ export async function DELETE(request: Request) {
     }
 
     await deleteDailyDuty(target);
+    await markChanged('duty');
     return NextResponse.json({ success: true, message: 'Duty assignment deleted' });
   } catch (error: any) {
     return NextResponse.json(

@@ -4,6 +4,7 @@ import { persistentStore } from '@/lib/persistentStore';
 import { SUPER_ADMIN_EMAIL, RoutePermissions, DEFAULT_ROUTE_PERMISSIONS } from '@/lib/types';
 import { connectToDatabase } from '@/lib/mongodb';
 import Setting from '@/lib/models/Setting';
+import { markChanged } from '@/lib/liveSyncServer';
 
 export async function GET() {
   try {
@@ -71,6 +72,7 @@ export async function POST(request: Request) {
       console.warn('MongoDB route_permissions save error:', e);
     }
 
+    await markChanged('permissions');
     return NextResponse.json({ success: true, data: updated, message: 'Permissions updated successfully' });
   } catch (error: any) {
     return NextResponse.json(

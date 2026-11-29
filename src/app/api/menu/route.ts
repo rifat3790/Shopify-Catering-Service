@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/serverAuth';
 import { getAllMenuItems, createMenuItem, updateMenuItem, deleteMenuItem } from '@/lib/dataStore';
+import { markChanged } from '@/lib/liveSyncServer';
+import { createNotification } from '@/lib/notificationService';
 
 export async function GET() {
   try {
@@ -27,6 +29,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: 'Name and price are required' }, { status: 400 });
     }
     const created = await createMenuItem(body);
+    await markChanged('menu');
+    await createNotification({
+      type: 'menu',
+      title: 'New dish on the menu',
+      message: `${String(body.name).split('(')[0].trim()} was added to the menu (৳${Number(body.price) || 0})`,
+      amount: Number(body.price) || 0,
+      link: '/menu',
+    });
     return NextResponse.json({ success: true, data: created }, { status: 201 });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message || 'Failed to create menu item' }, { status: 500 });
@@ -44,6 +54,7 @@ export async function PUT(request: Request) {
       return NextResponse.json({ success: false, error: 'Item ID is required' }, { status: 400 });
     }
     const updated = await updateMenuItem(id, updates);
+    await markChanged('menu');
     return NextResponse.json({ success: true, data: updated });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message || 'Failed to update menu item' }, { status: 500 });
@@ -61,6 +72,7 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ success: false, error: 'Item ID is required' }, { status: 400 });
     }
     await deleteMenuItem(id);
+    await markChanged('menu');
     return NextResponse.json({ success: true, message: 'Menu item deleted' });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message || 'Failed to delete menu item' }, { status: 500 });

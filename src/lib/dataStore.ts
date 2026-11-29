@@ -27,6 +27,7 @@ import {
   initialMenuItems,
   initialUsers 
 } from './types';
+import { markChanged } from './liveSyncServer';
 
 export { 
   type OrderData, 
@@ -534,6 +535,8 @@ export async function syncUser(userData: {
           department: isSuper ? 'Super Admin & Executive' : 'Shopify Member',
           avatar: userData.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(userData.name || 'User')}&background=047857&color=fff`,
         });
+        // New member: let open admin screens show them live
+        await markChanged('users');
       } else {
         // If super admin email, enforce super_admin role
         let changed = false;

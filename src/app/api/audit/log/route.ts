@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin, requireUser } from '@/lib/serverAuth';
 import { recordAuditLog, getAuditLogs, clearAuditLogs } from '@/lib/dataStore';
+import { markChanged } from '@/lib/liveSyncServer';
 
 export async function POST(request: Request) {
   const __auth = await requireUser(request);
@@ -28,6 +29,7 @@ export async function POST(request: Request) {
       timestamp: new Date().toISOString(),
     });
 
+    await markChanged('audit');
     return NextResponse.json({ success: true, data: log });
   } catch (error: any) {
     return NextResponse.json(
@@ -81,6 +83,7 @@ export async function DELETE(request: Request) {
 
   try {
     await clearAuditLogs();
+    await markChanged('audit');
     return NextResponse.json({ success: true, message: 'Audit logs cleared' });
   } catch (error: any) {
     return NextResponse.json(

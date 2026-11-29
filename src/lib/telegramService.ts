@@ -4,6 +4,7 @@ import { getAllOrders } from './dataStore';
 import { DailyDutyAssignment, OrderData } from './types';
 import { generateOrdersTablePngBuffer } from './telegramTableGenerator';
 import { summarizeOrderItems } from './itemSummary';
+import { markChanged } from './liveSyncServer';
 import DutyAssignment from './models/DutyAssignment';
 
 export const DEFAULT_TELEGRAM_BOT_TOKEN =
@@ -142,6 +143,7 @@ async function appendTelegramLog(entry: Omit<TelegramLogEntry, 'id' | 'timestamp
       { key: 'telegram_settings' },
       { $push: { 'value.logs': { $each: [newEntry], $position: 0, $slice: 30 } } }
     );
+    await markChanged('telegram');
   } catch (e) {}
 }
 

@@ -23,6 +23,7 @@ import {
 import LuxuryLoader, { LuxurySpinnerIcon } from './LuxuryLoader';
 import LuxuryTimePicker from './LuxuryTimePicker';
 import { useToast } from '@/context/ToastContext';
+import { useLiveRefresh } from '@/lib/liveSync';
 
 interface GroupTarget {
   chatId: string;
@@ -96,6 +97,13 @@ export default function TelegramBotPanel() {
   useEffect(() => {
     fetchSettings();
   }, []);
+
+  // Live: bot activity log updates as messages are sent (form fields are left untouched)
+  useLiveRefresh(['telegram'], async () => {
+    const res = await fetch(`/api/telegram/settings?t=${Date.now()}`, { cache: 'no-store' });
+    const json = await res.json().catch(() => null);
+    if (json?.success && Array.isArray(json.data?.logs)) setLogs(json.data.logs);
+  });
 
   const persistSettings = async (overrideGroups?: GroupTarget[]) => {
     setSaving(true);

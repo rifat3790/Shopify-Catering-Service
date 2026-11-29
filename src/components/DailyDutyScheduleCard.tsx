@@ -18,6 +18,7 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import Link from 'next/link';
+import { useLiveRefresh } from '@/lib/liveSync';
 
 export default function DailyDutyScheduleCard({ compact = false }: { compact?: boolean }) {
   const { user } = useAuth();
@@ -27,8 +28,8 @@ export default function DailyDutyScheduleCard({ compact = false }: { compact?: b
 
   const todayStr = getBangladeshTodayDateString();
 
-  useEffect(() => {
-    fetch('/api/duty')
+  const loadDuties = () =>
+    fetch(`/api/duty?t=${Date.now()}`, { cache: 'no-store' })
       .then(res => res.json())
       .then(json => {
         if (json.success && Array.isArray(json.data)) {
@@ -37,7 +38,13 @@ export default function DailyDutyScheduleCard({ compact = false }: { compact?: b
       })
       .catch(() => { })
       .finally(() => setLoading(false));
+
+  useEffect(() => {
+    loadDuties();
   }, []);
+
+  // Live: duty assignments / status changes appear without refresh
+  useLiveRefresh(['duty'], loadDuties);
 
   const todayDuty = duties.find(d => d.date === todayStr);
   const upcomingDuties = duties

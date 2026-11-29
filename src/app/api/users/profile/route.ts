@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getRequester, isAdminRole, isSelf, unauthorized, forbidden } from '@/lib/serverAuth';
 import { updateUserProfile, getAllUsers } from '@/lib/dataStore';
+import { markChanged } from '@/lib/liveSyncServer';
 
 export async function GET(request: Request) {
   try {
@@ -58,6 +59,7 @@ export async function POST(request: Request) {
       email?.trim()
     );
 
+    await markChanged('users', 'orders');
     return NextResponse.json({ success: true, data: updated });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

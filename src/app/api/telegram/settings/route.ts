@@ -10,6 +10,7 @@ import {
   getBangladeshTimeInfo,
 } from '@/lib/telegramService';
 import { getDailyDutyForDate } from '@/lib/dataStore';
+import { markChanged } from '@/lib/liveSyncServer';
 
 export async function GET(request: Request) {
   const __auth = await requireAdmin(request);
@@ -40,6 +41,7 @@ export async function POST(request: Request) {
     // 1. Save Configuration
     if (actionType === 'save' || (!actionType && settings)) {
       const saved = await saveTelegramSettings(settings || body);
+      await markChanged('telegram');
       return NextResponse.json({
         success: true,
         data: saved,

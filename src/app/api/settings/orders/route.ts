@@ -4,6 +4,8 @@ import { connectToDatabase } from '@/lib/mongodb';
 import Setting from '@/lib/models/Setting';
 import { sendOrderClosedAndTableReport, getBangladeshTimeInfo } from '@/lib/telegramService';
 import { OrderControlData, DEFAULT_ORDER_CONTROL, evaluateOrderAllowed } from '@/lib/orderControl';
+import { markChanged } from '@/lib/liveSyncServer';
+import { createNotification } from '@/lib/notificationService';
 
 const DEFAULT_SETTINGS = DEFAULT_ORDER_CONTROL;
 
@@ -97,6 +99,18 @@ export async function POST(request: Request) {
         { upsert: true, new: true }
       );
 
+      // Tell everyone when an admin opens or closes ordering
+      if (wasAllowed !== isNowAllowed) {
+        await createNotification({
+          type: isNowAllowed ? 'orders_open' : 'orders_closed',
+          title: isNowAllowed ? 'Ordering is open' : 'Ordering is closed',
+          message: isNowAllowed
+            ? `Orders are open now — place yours before ${displayTime}.`
+            : 'Ordering has been closed for today.',
+          link: '/orders',
+        });
+      }
+
       const { todayStr } = getBangladeshTimeInfo();
 
       // If orders JUST CLOSED (either manually disabled OR dailyCutoffTime changed so it's now past cutoff!),
@@ -124,6 +138,7 @@ export async function POST(request: Request) {
 
     const evaluation = newEval;
 
+    await markChanged('settings');
     return NextResponse.json({
       success: true,
       data: {

@@ -22,6 +22,7 @@ import {
   AlertCircle,
   Utensils
 } from 'lucide-react';
+import { useLiveRefresh } from '@/lib/liveSync';
 
 interface QuickOrderModalProps {
   isOpen: boolean;
@@ -257,6 +258,34 @@ export default function QuickOrderModal({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, prefillCustomer, editingOrder?._id]);
+
+  // Live while the form is open: menu, order window and wallet balances stay current.
+  // Only reference data is refreshed — what the user has selected or typed is never touched.
+  useLiveRefresh(['menu'], async () => {
+    const data = await fetch(`/api/menu?t=${Date.now()}`, { cache: 'no-store' }).then(r => r.json()).catch(() => null);
+    if (data?.success && Array.isArray(data.data)) {
+      setMenuItems(data.data);
+      setClientCache('menu_items', data.data);
+    }
+  }, { enabled: isOpen });
+
+  useLiveRefresh(['settings'], async () => {
+    const res = await fetch(`/api/settings/orders?t=${Date.now()}`, { cache: 'no-store' }).then(r => r.json()).catch(() => null);
+    if (res?.success && res.data) setOrderControl(res.data);
+  }, { enabled: isOpen });
+
+  useLiveRefresh(['users'], async () => {
+    const res = await fetch(`/api/users?t=${Date.now()}`, { cache: 'no-store' }).then(r => r.json()).catch(() => null);
+    if (!res?.success || !Array.isArray(res.data)) return;
+    setAllMembers(res.data);
+    setClientCache('members_list', res.data);
+    const key = (customerName || '').trim().toLowerCase();
+    const selected = res.data.find((u: any) =>
+      (key && (u.name || '').trim().toLowerCase() === key) ||
+      (!key && (u.email?.toLowerCase() === (user?.email || '').toLowerCase() || u.id === user?.uid))
+    );
+    if (selected && selected.balance !== undefined) setLiveBalance(Number(selected.balance) || 0);
+  }, { enabled: isOpen });
 
   if (!isOpen) return null;
 

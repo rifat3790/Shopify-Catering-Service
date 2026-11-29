@@ -29,6 +29,7 @@ import {
   CheckCircle2,
   AlertCircle
 } from 'lucide-react';
+import { useLiveRefresh } from '@/lib/liveSync';
 
 function MembersPageContent() {
   const { user } = useAuth();
@@ -93,6 +94,9 @@ function MembersPageContent() {
   useEffect(() => {
     fetchMembers(true);
   }, []);
+
+  // Live: new members, approvals, role and wallet changes appear without refresh
+  useLiveRefresh(['users'], () => fetchMembers(true));
 
   const handleAddMemberSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

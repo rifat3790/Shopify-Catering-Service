@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { ShieldAlert, Lock, ArrowRight, ShieldX, Clock, RefreshCw, LogOut, ShieldCheck, CheckCircle2 } from 'lucide-react';
 import LuxuryLoader from '@/components/LuxuryLoader';
 import { getClientCache, setClientCache } from '@/lib/clientCache';
+import { useLiveRefresh } from '@/lib/liveSync';
 
 function PendingApprovalScreen({ user, onRefresh, onLogout }: { user: any; onRefresh: () => Promise<void>; onLogout: () => Promise<void> }) {
   const [checking, setChecking] = useState(false);
@@ -146,20 +147,24 @@ export default function AuthGuard({ children, allowedRoles }: AuthGuardProps) {
     }
   }, [user, loading, router]);
 
+  const fetchRoutePerms = () =>
+    fetch(`/api/admin/permissions?t=${Date.now()}`, { cache: 'no-store' })
+      .then(r => r.json())
+      .then(data => {
+        if (data.success && data.data) {
+          setRoutePerms(data.data);
+          setClientCache('route_perms', data.data);
+        }
+      })
+      .catch(() => {});
+
   useEffect(() => {
-    if (user && user.role !== 'super_admin') {
-      fetch(`/api/admin/permissions?t=${Date.now()}`, { cache: 'no-store' })
-        .then(r => r.json())
-        .then(data => {
-          if (data.success && data.data) {
-            setRoutePerms(data.data);
-            setClientCache('route_perms', data.data);
-          }
-        })
-        .catch(() => {});
-    }
+    if (user && user.role !== 'super_admin') fetchRoutePerms();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.uid, user?.role]);
+
+  // Live: page access follows permission changes without refresh
+  useLiveRefresh(['permissions'], fetchRoutePerms, { enabled: Boolean(user && user.role !== 'super_admin') });
 
   // Luxury Fast Loading state
   if (loading) {

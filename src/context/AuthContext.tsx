@@ -13,6 +13,7 @@ import {
   type User,
 } from '@/lib/firebase';
 import { UserRole, SUPER_ADMIN_EMAIL } from '@/lib/types';
+import { useLiveRefresh } from '@/lib/liveSync';
 
 // Attach the signed-in user's Firebase ID token to every same-origin /api request,
 // so the server can verify who is calling (roles are checked server-side).
@@ -256,6 +257,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
     }
   };
+
+  // Live: wallet balance, role or approval changed by an admin (or by my own order) updates without refresh
+  useLiveRefresh(['users'], () => refreshUser(), { enabled: Boolean(user?.email) });
 
   useEffect(() => {
     // Clear any legacy demo data from localStorage

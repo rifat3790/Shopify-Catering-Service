@@ -16,6 +16,7 @@ import { getClientCache, setClientCache, clearClientCache } from '@/lib/clientCa
 import { filterOrdersByDate, DateFilterType } from '@/lib/dateFilterUtils';
 import { downloadReceiptPng, downloadFullOrdersTableAsImage } from '@/lib/receiptGenerator';
 import { summarizeOrderItems } from '@/lib/itemSummary';
+import { useLiveRefresh } from '@/lib/liveSync';
 import { LuxurySpinnerIcon } from '@/components/LuxuryLoader';
 import { 
   ClipboardList, 
@@ -90,6 +91,9 @@ function OrdersPageContent() {
   useEffect(() => {
     fetchOrders(true);
   }, []);
+
+  // Live: orders placed / edited / deleted by anyone appear without refresh
+  useLiveRefresh(['orders'], () => fetchOrders(true));
 
   const handleOpenEdit = (order: OrderData) => {
     setEditOrder(order);

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
 import LuxuryTimePicker from '@/components/LuxuryTimePicker';
@@ -16,6 +16,7 @@ import {
   Unlock,
   Bell
 } from 'lucide-react';
+import { useLiveRefresh } from '@/lib/liveSync';
 
 export default function OrderControlCard() {
   const { language } = useLanguage();
@@ -30,17 +31,32 @@ export default function OrderControlCard() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  const fetchSettings = async () => {
+  // Form values as last loaded from the server; a refresh only replaces fields the admin has not edited
+  const loadedRef = useRef<{ ordersEnabled: boolean; dailyCutoffTime: string; cutoffEnabled: boolean; noticeMessageBn: string } | null>(null);
+  const formRef = useRef({ ordersEnabled, dailyCutoffTime, cutoffEnabled, noticeMessageBn });
+  formRef.current = { ordersEnabled, dailyCutoffTime, cutoffEnabled, noticeMessageBn };
+
+  const fetchSettings = async (silent = false) => {
     try {
-      setLoading(true);
-      const res = await fetch('/api/settings/orders');
+      if (!silent) setLoading(true);
+      const res = await fetch(`/api/settings/orders?t=${Date.now()}`, { cache: 'no-store' });
       if (res.ok) {
         const json = await res.json();
         if (json.success && json.data) {
-          setOrdersEnabled(Boolean(json.data.ordersEnabled));
-          setDailyCutoffTime(json.data.dailyCutoffTime || '09:20');
-          setCutoffEnabled(Boolean(json.data.cutoffEnabled));
-          setNoticeMessageBn(json.data.noticeMessageBn || '');
+          const next = {
+            ordersEnabled: Boolean(json.data.ordersEnabled),
+            dailyCutoffTime: json.data.dailyCutoffTime || '09:20',
+            cutoffEnabled: Boolean(json.data.cutoffEnabled),
+            noticeMessageBn: json.data.noticeMessageBn || '',
+          };
+          const prev = loadedRef.current;
+          const cur = formRef.current;
+          const untouched = (k: keyof typeof next) => !prev || cur[k] === prev[k];
+          if (untouched('ordersEnabled')) setOrdersEnabled(next.ordersEnabled);
+          if (untouched('dailyCutoffTime')) setDailyCutoffTime(next.dailyCutoffTime);
+          if (untouched('cutoffEnabled')) setCutoffEnabled(next.cutoffEnabled);
+          if (untouched('noticeMessageBn')) setNoticeMessageBn(next.noticeMessageBn);
+          loadedRef.current = next;
           setIsOrderAllowedNow(Boolean(json.data.isOrderAllowedNow));
           setEvaluation(json.data.evaluation);
         }
@@ -54,9 +70,12 @@ export default function OrderControlCard() {
 
   useEffect(() => {
     fetchSettings();
-    const interval = setInterval(fetchSettings, 30000);
+    const interval = setInterval(() => fetchSettings(true), 30000);
     return () => clearInterval(interval);
   }, []);
+
+  // Live: another admin changed the order window
+  useLiveRefresh(['settings'], () => fetchSettings(true));
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();

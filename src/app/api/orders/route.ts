@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { getAllOrders, createOrder, updateOrder, deleteOrder } from '@/lib/dataStore';
 import { filterOrdersByDate, DateFilterType } from '@/lib/dateFilterUtils';
 import { authorizeOrderCreate, authorizeOrderModify, stripPrivilegedOrderFields } from '@/lib/orderAccess';
+import { markChanged } from '@/lib/liveSyncServer';
+import { notifyOrderPlaced, notifyOrderUpdated, notifyOrderDeleted, findOrderSnapshot } from '@/lib/notificationService';
 
 export async function GET(request: Request) {
   try {
@@ -67,6 +69,8 @@ export async function POST(request: Request) {
       ...body,
       customerName: finalName,
     });
+    await markChanged('orders', 'users');
+    await notifyOrderPlaced(newOrder);
     return NextResponse.json({ success: true, data: newOrder }, { status: 201 });
   } catch (error: any) {
     console.error('API /orders POST error:', error);
@@ -90,11 +94,14 @@ export async function PUT(request: Request) {
     const who = await authorizeOrderModify(request, String(targetId));
     if (who instanceof NextResponse) return who;
 
-    const updated = await updateOrder(targetId, stripPrivilegedOrderFields(who, updates));
+    const safeUpdates = stripPrivilegedOrderFields(who, updates);
+    const updated = await updateOrder(targetId, safeUpdates);
     if (!updated) {
       return NextResponse.json({ success: false, error: 'Order not found' }, { status: 404 });
     }
 
+    await markChanged('orders', 'users');
+    await notifyOrderUpdated(updated, safeUpdates);
     return NextResponse.json({ success: true, data: updated });
   } catch (error: any) {
     console.error('API /orders PUT error:', error);
@@ -116,10 +123,13 @@ export async function DELETE(request: Request) {
     const who = await authorizeOrderModify(request, id);
     if (who instanceof NextResponse) return who;
 
+    const snapshot = await findOrderSnapshot(id);
     const ok = await deleteOrder(id);
     if (!ok) {
       return NextResponse.json({ success: false, error: 'Order not found or already deleted' }, { status: 404 });
     }
+    await markChanged('orders', 'users');
+    await notifyOrderDeleted(snapshot);
     return NextResponse.json({ success: true, message: 'Order deleted successfully' });
   } catch (error: any) {
     console.error('API /orders DELETE error:', error);
