@@ -1,6 +1,7 @@
 import React from 'react';
 import { ImageResponse } from 'next/og';
 import { OrderData } from './types';
+import { summarizeOrderItems } from './itemSummary';
 
 function safeAscii(str: string | undefined | null, fallback = '-'): string {
   if (!str) return fallback;
@@ -8,7 +9,9 @@ function safeAscii(str: string | undefined | null, fallback = '-'): string {
   const replaced = String(str)
     .replace(/৳/g, 'Tk ')
     .replace(/[^\x20-\x7E]/g, ' ')
+    .replace(/\(\s*\)/g, '') // "Singara (সিঙ্গারা)" -> "Singara" once the Bangla is stripped
     .replace(/\s+/g, ' ')
+    .replace(/\s+,/g, ',')
     .trim();
   return replaced || fallback;
 }
@@ -20,15 +23,26 @@ export async function generateOrdersTablePngBuffer(
 ): Promise<Buffer> {
   const displayOrders = (orders || []).slice(0, 45);
   const totalCount = orders?.length || 0;
-  const totalBill = (orders || []).reduce((s, o) => s + (Number(o.totalBill) || 0), 0);
-  const totalPaid = (orders || []).reduce((s, o) => s + (Number(o.paidAmount) || 0), 0);
-  const totalDue = (orders || []).reduce((s, o) => s + (o.changeDue < 0 ? Math.abs(o.changeDue) : 0), 0);
-  const totalChange = (orders || []).reduce((s, o) => s + (o.changeDue > 0 ? o.changeDue : 0), 0);
+  const billable = (orders || []).filter((o) => o.status !== 'Cancelled');
+  const totalBill = billable.reduce((s, o) => s + (Number(o.totalBill) || 0), 0);
+  const totalPaid = billable.reduce((s, o) => s + Math.min(Number(o.paidAmount) || 0, Number(o.totalBill) || 0), 0);
+  const totalDue = billable.reduce((s, o) => s + (Number(o.changeDue) < 0 ? Math.abs(Number(o.changeDue)) : 0), 0);
+  const totalChange = billable.reduce((s, o) => s + (Number(o.changeDue) > 0 ? Number(o.changeDue) : 0), 0);
   const collRate = totalBill > 0 ? Math.min(100, (totalPaid / totalBill) * 100) : 0;
+
+  // Item-wise quantity tiles (5 per row)
+  const itemSummary = summarizeOrderItems(orders || []);
+  const itemsPerRow = 5;
+  const itemTileH = 62;
+  const itemGap = 10;
+  const itemRows = Math.ceil(itemSummary.rows.length / itemsPerRow);
+  const itemSectionH = itemRows > 0 ? 30 + itemRows * itemTileH + (itemRows - 1) * itemGap + 18 : 0;
+  const innerWidth = 1180 - 34 * 2 - 6; // canvas width - horizontal padding - border
+  const itemTileW = Math.floor((innerWidth - itemGap * (itemsPerRow - 1)) / itemsPerRow);
 
   const width = 1180;
   const rowH = 44;
-  const height = Math.max(480, 320 + Math.max(1, displayOrders.length) * rowH + 100);
+  const height = Math.max(480, 320 + Math.max(1, displayOrders.length) * rowH + 100 + itemSectionH);
 
   const img = new ImageResponse(
     (
@@ -193,6 +207,61 @@ export async function generateOrdersTablePngBuffer(
             </span>
           </div>
         </div>
+
+        {/* Item-wise Quantity Summary */}
+        {itemRows > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', marginBottom: '18px' }}>
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                height: '30px',
+                fontSize: '12px',
+                fontWeight: 700,
+                letterSpacing: '1px',
+              }}
+            >
+              <span style={{ color: '#34d399' }}>ITEM-WISE QUANTITY SUMMARY</span>
+              <span style={{ color: '#fbbf24' }}>
+                {`${itemSummary.totalPieces} PCS  •  ${itemSummary.rows.length} ITEM TYPES`}
+              </span>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: `${itemGap}px` }}>
+              {itemSummary.rows.map((r) => (
+                <div
+                  key={r.key}
+                  style={{
+                    width: `${itemTileW}px`,
+                    height: `${itemTileH}px`,
+                    display: 'flex',
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    backgroundColor: '#0f172a',
+                    border: '1px solid #10b981',
+                    borderRadius: '10px',
+                    padding: '8px 14px',
+                  }}
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', maxWidth: `${itemTileW - 90}px` }}>
+                    <span style={{ fontSize: '14px', fontWeight: 700, color: '#f8fafc' }}>
+                      {safeAscii(r.name, 'Item').slice(0, 18)}
+                    </span>
+                    <span style={{ fontSize: '11px', color: '#94a3b8', marginTop: '2px' }}>
+                      {`${r.orders} order${r.orders === 1 ? '' : 's'}${r.amount > 0 ? `  •  Tk ${r.amount.toFixed(0)}` : ''}`}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-end' }}>
+                    <span style={{ fontSize: '26px', fontWeight: 800, color: '#34d399' }}>{r.quantity}</span>
+                    <span style={{ fontSize: '11px', color: '#64748b', marginLeft: '4px', marginBottom: '5px' }}>pcs</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Table Header */}
         <div

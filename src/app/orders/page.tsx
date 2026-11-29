@@ -15,6 +15,7 @@ import { OrderData } from '@/lib/types';
 import { getClientCache, setClientCache, clearClientCache } from '@/lib/clientCache';
 import { filterOrdersByDate, DateFilterType } from '@/lib/dateFilterUtils';
 import { downloadReceiptPng, downloadFullOrdersTableAsImage } from '@/lib/receiptGenerator';
+import { summarizeOrderItems } from '@/lib/itemSummary';
 import { LuxurySpinnerIcon } from '@/components/LuxuryLoader';
 import { 
   ClipboardList, 
@@ -33,7 +34,9 @@ import {
   TrendingUp,
   Receipt,
   User,
-  X
+  X,
+  UtensilsCrossed,
+  Package
 } from 'lucide-react';
 
 function OrdersPageContent() {
@@ -161,6 +164,10 @@ function OrdersPageContent() {
   const totalBilled = billableInRange.reduce((sum, o) => sum + (o.totalBill || 0), 0);
   const totalPaid = billableInRange.reduce((sum, o) => sum + Math.min(o.paidAmount || 0, o.totalBill || 0), 0);
   const totalDue = billableInRange.filter(o => o.status === 'Due' || o.changeDue < 0).length;
+
+  // Item-wise quantity totals (Singara, Somocha, ...) for the selected period
+  const itemSummary = useMemo(() => summarizeOrderItems(ordersInDateRange), [ordersInDateRange]);
+  const maxItemQty = itemSummary.rows[0]?.quantity || 1;
 
   // Download ONE consolidated master orders table image containing all details in the current tab
   const handleDownloadAllInTab = async () => {
@@ -304,6 +311,88 @@ function OrdersPageContent() {
             <p className="text-xs text-rose-700 dark:text-rose-300/90 font-medium mt-1">Requires settlement</p>
           </div>
         </div>
+
+        {/* Item-wise Quantity Summary */}
+        <section className="rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-emerald-500/30 shadow-md overflow-hidden">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 shrink-0 rounded-xl bg-emerald-500/10 dark:bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
+                <UtensilsCrossed className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-xs font-bold text-slate-700 dark:text-slate-200 tracking-wider uppercase">
+                  {language === 'bn' ? 'আইটেম ভিত্তিক মোট হিসাব' : 'Item-wise Quantity Summary'}
+                </h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  {language === 'bn'
+                    ? `${itemSummary.orderCount} টি অর্ডার থেকে (বাতিল বাদে)`
+                    : `Across ${itemSummary.orderCount} order${itemSummary.orderCount === 1 ? '' : 's'} (cancelled excluded)`}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 text-[11px] font-bold">
+                <Package className="w-3.5 h-3.5" />
+                {language === 'bn' ? `মোট ${itemSummary.totalPieces} পিস` : `${itemSummary.totalPieces} pcs total`}
+              </span>
+              <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-300 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold">
+                {language === 'bn' ? `${itemSummary.rows.length} ধরনের আইটেম` : `${itemSummary.rows.length} item type${itemSummary.rows.length === 1 ? '' : 's'}`}
+              </span>
+            </div>
+          </div>
+
+          {itemSummary.rows.length === 0 ? (
+            <p className="px-5 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+              {language === 'bn' ? 'এই সময়ে কোনো আইটেম অর্ডার হয়নি' : 'No items ordered in this period'}
+            </p>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2.5 sm:gap-3 p-3 sm:p-4">
+              {itemSummary.rows.map((row) => {
+                const share = itemSummary.totalPieces > 0 ? Math.round((row.quantity / itemSummary.totalPieces) * 100) : 0;
+                return (
+                  <div
+                    key={row.key}
+                    className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 hover:border-emerald-400 dark:hover:border-emerald-500/50 transition-colors min-w-0"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-slate-900 dark:text-white truncate" title={row.name}>
+                          {language === 'bn' && row.nameBn ? row.nameBn : row.name}
+                        </p>
+                        {row.nameBn && (
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                            {language === 'bn' ? row.name : row.nameBn}
+                          </p>
+                        )}
+                      </div>
+                      <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">{share}%</span>
+                    </div>
+                    <p className="mt-1.5 font-mono font-extrabold text-2xl leading-none text-emerald-700 dark:text-emerald-300">
+                      {row.quantity}
+                      <span className="ml-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        {language === 'bn' ? 'টি' : 'pcs'}
+                      </span>
+                    </p>
+                    <div className="mt-2 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-amber-500"
+                        style={{ width: `${Math.max(4, (row.quantity / maxItemQty) * 100)}%` }}
+                      />
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between gap-1 text-[10px] text-slate-500 dark:text-slate-400">
+                      <span className="truncate">
+                        {language === 'bn' ? `${row.orders} অর্ডার` : `${row.orders} order${row.orders === 1 ? '' : 's'}`}
+                      </span>
+                      {row.amount > 0 && (
+                        <span className="font-mono font-semibold text-amber-700 dark:text-amber-300 shrink-0">৳{row.amount.toFixed(0)}</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
 
         {/* Search & Filter Toolbar */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3 rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 shadow-sm">

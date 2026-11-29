@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import { OrderData } from './types';
+import { summarizeOrderItems } from './itemSummary';
 
 /**
  * Generates high-resolution PNG receipt blob on HTML5 Canvas
@@ -295,12 +296,24 @@ export async function downloadFullOrdersTableAsImage(
   const tableHeaderHeight = 46;
   const grandTotalHeight = 56;
   const footerHeight = 70;
+
+  // Item-wise quantity summary block (Singara x12, Somocha x8 ...)
+  const itemSummary = summarizeOrderItems(orders);
+  const itemCols = 6;
+  const itemTileH = 74;
+  const itemGap = 12;
+  const itemTitleH = 34;
+  const itemGridRows = Math.ceil(itemSummary.rows.length / itemCols);
+  const itemSectionHeight =
+    itemGridRows > 0 ? itemTitleH + itemGridRows * itemTileH + (itemGridRows - 1) * itemGap + 20 : 0;
+
   const logicalHeight =
     padding +
     headerHeight +
     20 +
     kpiHeight +
     24 +
+    itemSectionHeight +
     tableHeaderHeight +
     totalTableRowsHeight +
     grandTotalHeight +
@@ -375,10 +388,15 @@ export async function downloadFullOrdersTableAsImage(
 
   // 3. Summary KPIs
   curY += headerHeight + 12;
-  const totalBill = orders.reduce((s, o) => s + (Number(o.totalBill) || 0), 0);
-  const totalPaid = orders.reduce((s, o) => s + (Number(o.paidAmount) || 0), 0);
-  const totalDue = orders.reduce((s, o) => s + (o.changeDue < 0 ? Math.abs(o.changeDue) : 0), 0);
-  const totalChange = orders.reduce((s, o) => s + (o.changeDue > 0 ? o.changeDue : 0), 0);
+  // Cancelled orders stay visible in the table but never count toward money totals
+  const billable = orders.filter((o) => o.status !== 'Cancelled');
+  const totalBill = billable.reduce((s, o) => s + (Number(o.totalBill) || 0), 0);
+  const totalPaid = billable.reduce(
+    (s, o) => s + Math.min(Number(o.paidAmount) || 0, Number(o.totalBill) || 0),
+    0
+  );
+  const totalDue = billable.reduce((s, o) => s + (Number(o.changeDue) < 0 ? Math.abs(Number(o.changeDue)) : 0), 0);
+  const totalChange = billable.reduce((s, o) => s + (Number(o.changeDue) > 0 ? Number(o.changeDue) : 0), 0);
   const collRate = totalBill > 0 ? Math.min(100, (totalPaid / totalBill) * 100) : 0;
 
   const kpiCards = [
@@ -436,8 +454,65 @@ export async function downloadFullOrdersTableAsImage(
     ctx.fillText(kpi.sub, cx + 18, curY + 80);
   });
 
-  // 4. Master Table Header
   curY += kpiHeight + 16;
+
+  // 3b. Item-wise quantity summary
+  if (itemGridRows > 0) {
+    ctx.fillStyle = '#34d399';
+    ctx.font = 'bold 12px monospace';
+    ctx.fillText('ITEM-WISE QUANTITY SUMMARY', padding, curY + 16);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillText(
+      `${itemSummary.totalPieces} PCS  •  ${itemSummary.rows.length} ITEM TYPES`,
+      padding + contentWidth,
+      curY + 16
+    );
+    ctx.textAlign = 'left';
+
+    const tileW = (contentWidth - itemGap * (itemCols - 1)) / itemCols;
+    const gridTop = curY + itemTitleH;
+    itemSummary.rows.forEach((row, idx) => {
+      const tx = padding + (idx % itemCols) * (tileW + itemGap);
+      const ty = gridTop + Math.floor(idx / itemCols) * (itemTileH + itemGap);
+      ctx.fillStyle = '#0f172a';
+      drawRoundedRect(ctx, tx, ty, tileW, itemTileH, 12);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(16, 185, 129, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Name (truncate to fit the tile)
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = 'bold 13px sans-serif';
+      let label = row.name;
+      while (label.length > 1 && ctx.measureText(label).width > tileW - 28) label = label.slice(0, -1);
+      if (label !== row.name) label = `${label.slice(0, -1)}…`;
+      ctx.fillText(label, tx + 14, ty + 22);
+
+      ctx.fillStyle = '#34d399';
+      ctx.font = 'bold 24px monospace';
+      ctx.fillText(`${row.quantity}`, tx + 14, ty + 52);
+      const qtyW = ctx.measureText(`${row.quantity}`).width;
+      ctx.fillStyle = '#64748b';
+      ctx.font = '11px sans-serif';
+      ctx.fillText('pcs', tx + 18 + qtyW, ty + 52);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '11px sans-serif';
+      ctx.fillText(`${row.orders} order${row.orders === 1 ? '' : 's'}`, tx + tileW - 14, ty + 36);
+      if (row.amount > 0) {
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = 'bold 12px monospace';
+        ctx.fillText(`৳${row.amount.toFixed(0)}`, tx + tileW - 14, ty + 54);
+      }
+      ctx.textAlign = 'left';
+    });
+    curY += itemSectionHeight;
+  }
+
+  // 4. Master Table Header
   ctx.fillStyle = '#064e3b';
   drawRoundedRect(ctx, padding, curY, contentWidth, tableHeaderHeight, 10);
   ctx.fill();
@@ -571,7 +646,11 @@ export async function downloadFullOrdersTableAsImage(
 
   ctx.fillStyle = '#a7f3d0';
   ctx.font = 'bold 13px monospace';
-  ctx.fillText(`${orders.length} Completed Orders`, cols.items, curY + 33);
+  ctx.fillText(
+    `${billable.length} Billable Orders  •  ${itemSummary.totalPieces} pcs`,
+    cols.items,
+    curY + 33
+  );
 
   ctx.fillStyle = '#fbbf24';
   ctx.font = 'bold 16px monospace';

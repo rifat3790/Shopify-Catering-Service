@@ -3,6 +3,7 @@ import Setting from './models/Setting';
 import { getAllOrders } from './dataStore';
 import { DailyDutyAssignment, OrderData } from './types';
 import { generateOrdersTablePngBuffer } from './telegramTableGenerator';
+import { summarizeOrderItems } from './itemSummary';
 import DutyAssignment from './models/DutyAssignment';
 
 export const DEFAULT_TELEGRAM_BOT_TOKEN =
@@ -226,8 +227,18 @@ export async function sendTelegramPhotoMessage(
     const buildForm = (targetChatId: string) => {
       const formData = new FormData();
       formData.append('chat_id', targetChatId);
-      formData.append('caption', captionHtml.slice(0, 1020));
-      formData.append('parse_mode', 'HTML');
+      if (captionHtml.length <= 1020) {
+        formData.append('caption', captionHtml);
+        formData.append('parse_mode', 'HTML');
+      } else {
+        // Never cut an HTML caption mid-tag (Telegram rejects broken entities) — fall back to plain text
+        const plain = captionHtml
+          .replace(/<[^>]+>/g, '')
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+          .replace(/&amp;/g, '&');
+        formData.append('caption', plain.length > 1020 ? `${plain.slice(0, 1017)}...` : plain);
+      }
       const blob = new Blob([new Uint8Array(pngBuffer)], { type: 'image/png' });
       formData.append('photo', blob, `Shopify-Catering-Orders-${Date.now()}.png`);
       return formData;
@@ -431,6 +442,20 @@ export async function sendOrderClosedAndTableReport(
   const totalDue = todaysOrders.reduce((s, o) => s + (o.paymentMethod !== 'Wallet' && o.changeDue < 0 ? Math.abs(o.changeDue) : 0), 0);
   const collRate = totalBill > 0 ? Math.min(100, (totalPaid / totalBill) * 100) : 0;
 
+  // Item-wise totals, e.g. "Singara: 12 pcs" — what needs to be bought / delivered today
+  const itemSummary = summarizeOrderItems(todaysOrders);
+  const MAX_CAPTION_ITEMS = 12;
+  const itemLines = itemSummary.rows
+    .slice(0, MAX_CAPTION_ITEMS)
+    .map((r) => `• ${escapeHtml(r.name)}: <b>${r.quantity} pcs</b>`);
+  if (itemSummary.rows.length > MAX_CAPTION_ITEMS) {
+    itemLines.push(`• <i>+${itemSummary.rows.length - MAX_CAPTION_ITEMS} more items (see table)</i>`);
+  }
+  const itemBlock =
+    itemLines.length > 0
+      ? [``, `🥟 <b>Item-wise Count (${itemSummary.totalPieces} pcs total):</b>`, ...itemLines]
+      : [];
+
   const captionHtml = [
     `${isTest ? '🧪 <b>[TEST REPORT]</b>\n' : ''}🔒 <b>DAILY ORDERS CLOSED FOR TODAY (${escapeHtml(targetDate)})</b>`,
     ``,
@@ -439,6 +464,7 @@ export async function sendOrderClosedAndTableReport(
     `• Total Billed: <b>Tk ${totalBill.toFixed(2)}</b>`,
     `• Total Collected: <b>Tk ${totalPaid.toFixed(2)}</b> (${collRate.toFixed(0)}%)`,
     totalDue > 0 ? `• Outstanding Due: <b>Tk ${totalDue.toFixed(2)}</b>` : `• Status: <b>All Accounts Settled</b>`,
+    ...itemBlock,
     ``,
     `👇 <i>Complete Master Order Table attached below</i>`,
   ].join('\n');
