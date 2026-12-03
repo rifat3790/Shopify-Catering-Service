@@ -21,7 +21,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import ConfirmModal from './ConfirmModal';
-import { avatarFor, formatNotification, timeAgo } from '@/lib/notificationFormat';
+import { avatarFor, formatChange, formatNotification, timeAgo } from '@/lib/notificationFormat';
 
 const TYPE_STYLE: Record<NotificationType, { icon: React.ElementType; tone: string }> = {
   order_new: { icon: ShoppingBag, tone: 'bg-emerald-500 text-white' },
@@ -301,6 +301,33 @@ export default function NotificationBell({ variant = 'default' }: { variant?: 'd
                             <p className={`text-xs mt-0.5 break-words ${unread ? 'font-semibold text-slate-900 dark:text-white' : 'text-slate-700 dark:text-slate-300'}`}>
                               {body}
                             </p>
+                            {Array.isArray(n.changes) && n.changes.length > 0 && (
+                              <ul className="mt-1.5 space-y-1 rounded-lg bg-slate-100/80 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 px-2 py-1.5">
+                                {n.changes.map((c, ci) => {
+                                  const f = formatChange(c, language);
+                                  return (
+                                    <li key={ci} className="text-[11px] leading-snug break-words">
+                                      <span className="font-semibold text-slate-600 dark:text-slate-400">{f.label}: </span>
+                                      {f.kind === 'added' ? (
+                                        <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                                          {bn ? `নতুন যোগ (${f.to})` : `added (${f.to})`}
+                                        </span>
+                                      ) : f.kind === 'removed' ? (
+                                        <span className="text-rose-600 dark:text-rose-400 font-semibold line-through decoration-rose-500/60">
+                                          {bn ? `বাদ দেওয়া হয়েছে (${f.from})` : `removed (${f.from})`}
+                                        </span>
+                                      ) : (
+                                        <>
+                                          <span className="text-rose-600 dark:text-rose-400 line-through decoration-rose-500/50">{f.from}</span>
+                                          <span className="mx-1 text-slate-400">→</span>
+                                          <span className="text-emerald-700 dark:text-emerald-400 font-semibold">{f.to}</span>
+                                        </>
+                                      )}
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            )}
                             {(n.amount > 0 || n.orderNumber) && (
                               <div className="mt-1 flex items-center gap-2 text-[10px]">
                                 {n.orderNumber && <span className="font-mono text-amber-700 dark:text-amber-400">{n.orderNumber}</span>}

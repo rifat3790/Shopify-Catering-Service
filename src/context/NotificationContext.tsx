@@ -26,7 +26,16 @@ export interface AppNotification {
   itemsText: string;
   amount: number;
   link: string;
+  targetName?: string;
+  changes?: NotificationChange[];
   createdAt: string;
+}
+
+export interface NotificationChange {
+  field: 'item' | 'items' | 'total' | 'paid' | 'payment' | 'status' | 'note' | 'name' | 'department' | 'wallet';
+  label?: string;
+  from: string;
+  to: string;
 }
 
 interface NotificationContextValue {

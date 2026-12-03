@@ -35,12 +35,13 @@ export async function PUT(
     if (who instanceof NextResponse) return who;
     const body = await request.json();
     const safeUpdates = stripPrivilegedOrderFields(who, body);
+    const before = await findOrderSnapshot(id);
     const updated = await updateOrder(id, safeUpdates);
     if (!updated) {
       return NextResponse.json({ success: false, error: 'Order not found' }, { status: 404 });
     }
     await markChanged('orders', 'users');
-    await notifyOrderUpdated(updated, safeUpdates);
+    await notifyOrderUpdated(before, updated, safeUpdates, who.email);
     return NextResponse.json({ success: true, data: updated });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

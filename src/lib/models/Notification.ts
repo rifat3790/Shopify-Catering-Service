@@ -20,6 +20,8 @@ export interface INotification extends Document {
   itemsText: string;
   amount: number;
   link: string;
+  targetName: string;
+  changes: { field: string; label: string; from: string; to: string }[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -36,6 +38,19 @@ const NotificationSchema = new Schema<INotification>(
     itemsText: { type: String, default: '' },
     amount: { type: Number, default: 0 },
     link: { type: String, default: '' },
+    targetName: { type: String, default: '' },
+    changes: {
+      type: [
+        {
+          _id: false,
+          field: { type: String, default: '' },
+          label: { type: String, default: '' },
+          from: { type: String, default: '' },
+          to: { type: String, default: '' },
+        },
+      ],
+      default: [],
+    },
   },
   { timestamps: true }
 );

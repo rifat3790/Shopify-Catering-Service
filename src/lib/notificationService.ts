@@ -3,6 +3,14 @@ import Notification, { NotificationType } from './models/Notification';
 import { markChanged } from './liveSyncServer';
 import { OrderData } from './types';
 
+/** One "what changed" row on an order-update notification (values are display strings). */
+export interface NotificationChange {
+  field: 'item' | 'items' | 'total' | 'paid' | 'payment' | 'status' | 'note' | 'name' | 'department' | 'wallet';
+  label?: string; // item name for field 'item'
+  from: string;
+  to: string;
+}
+
 export interface NotificationData {
   id: string;
   type: NotificationType;
@@ -15,6 +23,8 @@ export interface NotificationData {
   itemsText: string;
   amount: number;
   link: string;
+  targetName: string; // whose order it is, when someone else made the change
+  changes: NotificationChange[];
   createdAt: string;
 }
 
@@ -37,6 +47,15 @@ function toData(doc: any): NotificationData {
     itemsText: doc.itemsText || '',
     amount: Number(doc.amount) || 0,
     link: doc.link || '',
+    targetName: doc.targetName || '',
+    changes: Array.isArray(doc.changes)
+      ? doc.changes.map((c: any) => ({
+          field: c.field,
+          label: c.label || '',
+          from: String(c.from ?? ''),
+          to: String(c.to ?? ''),
+        }))
+      : [],
     createdAt: new Date(doc.createdAt || Date.now()).toISOString(),
   };
 }
@@ -54,6 +73,13 @@ export async function createNotification(input: NewNotification): Promise<Notifi
     itemsText: String(input.itemsText || '').slice(0, 400),
     amount: Number(input.amount) || 0,
     link: String(input.link || '').slice(0, 200),
+    targetName: String(input.targetName || '').slice(0, 80),
+    changes: (Array.isArray(input.changes) ? input.changes : []).slice(0, 20).map((c) => ({
+      field: c.field,
+      label: String(c.label || '').slice(0, 80),
+      from: String(c.from ?? '').slice(0, 300),
+      to: String(c.to ?? '').slice(0, 300),
+    })),
   };
 
   let saved: NotificationData | null = null;
@@ -145,27 +171,130 @@ export async function findOrderSnapshot(id: string): Promise<Partial<OrderData> 
   }
 }
 
-/** Order edited (items changed) or cancelled. Plain status changes (Delivered, Paid ...) are not announced. */
-export async function notifyOrderUpdated(updated: Partial<OrderData> | null | undefined, updates: any) {
+const cleanItemName = (name: string) => String(name || '').split('(')[0].trim();
+const money = (n: unknown) => `৳${(Number(n) || 0).toFixed(0)}`;
+
+/** Field-by-field differences between an order before and after an edit. */
+export function diffOrder(before: Partial<OrderData>, after: Partial<OrderData>): NotificationChange[] {
+  const changes: NotificationChange[] = [];
+
+  // Items: compare quantities per dish so "1x Singara -> 2x Singara" and added / removed dishes all show
+  const qtyMap = (o: Partial<OrderData>) => {
+    const m = new Map<string, { label: string; qty: number }>();
+    (Array.isArray(o.items) ? o.items : []).forEach((i) => {
+      if (!i || !i.name) return;
+      const label = cleanItemName(i.name);
+      const key = label.toLowerCase();
+      const prev = m.get(key);
+      m.set(key, { label, qty: (prev?.qty || 0) + (Number(i.quantity) || 0) });
+    });
+    return m;
+  };
+  const hasItemArrays =
+    Array.isArray(before.items) && before.items.length > 0 && Array.isArray(after.items) && after.items.length > 0;
+  if (hasItemArrays) {
+    const a = qtyMap(before);
+    const b = qtyMap(after);
+    const keys = Array.from(new Set([...Array.from(a.keys()), ...Array.from(b.keys())]));
+    keys.forEach((k) => {
+      const from = a.get(k)?.qty || 0;
+      const to = b.get(k)?.qty || 0;
+      if (from !== to) {
+        changes.push({ field: 'item', label: b.get(k)?.label || a.get(k)?.label || k, from: String(from), to: String(to) });
+      }
+    });
+  } else {
+    const fromText = describeOrderItems(before);
+    const toText = describeOrderItems(after);
+    if (fromText !== toText) changes.push({ field: 'items', from: fromText || '-', to: toText || '-' });
+  }
+
+  const num = (v: unknown) => Number(v) || 0;
+  const txt = (v: unknown) => String(v || '').trim();
+  if (num(before.totalBill) !== num(after.totalBill))
+    changes.push({ field: 'total', from: money(before.totalBill), to: money(after.totalBill) });
+  if (num(before.paidAmount) !== num(after.paidAmount))
+    changes.push({ field: 'paid', from: money(before.paidAmount), to: money(after.paidAmount) });
+  if (txt(before.paymentMethod) !== txt(after.paymentMethod))
+    changes.push({ field: 'payment', from: txt(before.paymentMethod) || '-', to: txt(after.paymentMethod) || '-' });
+  if (txt(before.status) !== txt(after.status))
+    changes.push({ field: 'status', from: txt(before.status) || '-', to: txt(after.status) || '-' });
+  if (Boolean(before.depositChangeToWallet) !== Boolean(after.depositChangeToWallet))
+    changes.push({
+      field: 'wallet',
+      from: before.depositChangeToWallet ? 'Yes' : 'No',
+      to: after.depositChangeToWallet ? 'Yes' : 'No',
+    });
+  if (txt(before.notes) !== txt(after.notes))
+    changes.push({ field: 'note', from: txt(before.notes) || '-', to: txt(after.notes) || '-' });
+  if (txt(before.customerName) !== txt(after.customerName))
+    changes.push({ field: 'name', from: txt(before.customerName) || '-', to: txt(after.customerName) || '-' });
+  if (txt(before.customerDepartment) !== txt(after.customerDepartment))
+    changes.push({ field: 'department', from: txt(before.customerDepartment) || '-', to: txt(after.customerDepartment) || '-' });
+
+  return changes;
+}
+
+/** Name + photo of whoever made a change (falls back to the order's owner). */
+async function resolveEditor(
+  editorEmail: string | undefined,
+  order: Partial<OrderData>
+): Promise<{ name: string; email: string; avatar: string }> {
+  const email = (editorEmail || '').toLowerCase().trim();
+  const ownerEmail = (order.customerEmail || '').toLowerCase().trim();
+  const owner = { name: order.customerName || 'A member', email: ownerEmail, avatar: order.customerAvatar || '' };
+  if (!email || email === ownerEmail) return owner;
+  try {
+    const { getUserById } = await import('./dataStore');
+    const u = await getUserById(email);
+    if (u) return { name: u.name || email.split('@')[0], email, avatar: u.avatar || '' };
+  } catch {}
+  return { name: email.split('@')[0], email, avatar: '' };
+}
+
+/**
+ * Order edited or cancelled: records who changed it and exactly what changed (old -> new value),
+ * so everyone sees it in the notification center.
+ */
+export async function notifyOrderUpdated(
+  before: Partial<OrderData> | null | undefined,
+  updated: Partial<OrderData> | null | undefined,
+  updates: any,
+  editorEmail?: string
+) {
   if (!updated) return;
-  const cancelled = updates?.status === 'Cancelled';
-  const itemsChanged = updates && (Array.isArray(updates.items) || typeof updates.itemsText === 'string');
-  if (!cancelled && !itemsChanged) return;
-  const name = updated.customerName || 'A member';
+  const changes = before ? diffOrder(before, updated) : [];
+  const cancelled =
+    updated.status === 'Cancelled' && (before ? before.status !== 'Cancelled' : updates?.status === 'Cancelled');
+  if (before && changes.length === 0) return; // nothing actually changed
+  if (!before) {
+    // No snapshot (database offline): only announce item edits / cancellations, as before
+    const itemsChanged = updates && (Array.isArray(updates.items) || typeof updates.itemsText === 'string');
+    if (!cancelled && !itemsChanged) return;
+  }
+
+  const owner = updated.customerName || 'A member';
+  const editor = await resolveEditor(editorEmail, updated);
+  const ownerEmail = (updated.customerEmail || '').toLowerCase().trim();
+  const self = editor.email && ownerEmail ? editor.email === ownerEmail : editor.name === owner;
+  const whose = self ? 'their' : `${owner}'s`;
   const items = describeOrderItems(updated) || 'Catering order';
+
   await createNotification({
     type: 'order_updated',
     title: cancelled ? 'Order cancelled' : 'Order updated',
     message: cancelled
-      ? `${name}'s order ${updated.orderNumber || ''} was cancelled`.replace(/\s+/g, ' ')
-      : `${name} updated the order to ${items}`,
-    actorName: name,
-    actorEmail: updated.customerEmail || '',
-    actorAvatar: updated.customerAvatar || '',
+      ? `${editor.name} cancelled ${whose} order ${updated.orderNumber || ''}`.replace(/\s+/g, ' ').trim()
+      : `${editor.name} updated ${whose} order`,
+    actorName: editor.name,
+    actorEmail: editor.email,
+    actorAvatar: editor.avatar,
+    targetName: self ? '' : owner,
     orderNumber: updated.orderNumber || '',
     itemsText: items,
     amount: Number(updated.totalBill) || 0,
     link: '/orders',
+    changes,
   });
 }
 
