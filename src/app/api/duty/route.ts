@@ -4,8 +4,9 @@ import {
   getAllDailyDuties, 
   getDailyDutyForDate, 
   assignDailyDuty, 
-  updateDailyDutyStatus, 
-  deleteDailyDuty 
+  updateDailyDutyStatus,
+  deleteDailyDuty,
+  reassignDailyDuty,
 } from '@/lib/dataStore';
 import { notifyDutyIfDue } from '@/lib/telegramService';
 import { markChanged } from '@/lib/liveSyncServer';
@@ -131,6 +132,78 @@ export async function PATCH(request: Request) {
   } catch (error: any) {
     return NextResponse.json(
       { success: false, error: error.message || 'Failed to update duty status' },
+      { status: 500 }
+    );
+  }
+}
+
+// PUT: Admin / Super Admin changes the member on an existing roster entry
+export async function PUT(request: Request) {
+  const __auth = await requireAdmin(request);
+  if (__auth instanceof NextResponse) return __auth;
+
+  try {
+    const body = await request.json();
+    const {
+      dutyId,
+      date,
+      assignedUserId,
+      assignedUserName,
+      assignedUserEmail,
+      assignedUserAvatar,
+      assignedUserPhone,
+      assignedByUserId,
+      assignedByName,
+    } = body || {};
+
+    const target = dutyId || date;
+    if (!target) {
+      return NextResponse.json({ success: false, error: 'Duty ID or date is required' }, { status: 400 });
+    }
+    if (!assignedUserId || !assignedUserEmail) {
+      return NextResponse.json({ success: false, error: 'New member is required' }, { status: 400 });
+    }
+
+    const result = await reassignDailyDuty(String(target), {
+      assignedUserId,
+      assignedUserName: assignedUserName || String(assignedUserEmail).split('@')[0],
+      assignedUserEmail,
+      assignedUserAvatar,
+      assignedUserPhone,
+      assignedByUserId,
+      assignedByName,
+    });
+    if (!result) {
+      return NextResponse.json({ success: false, error: 'Duty assignment not found' }, { status: 404 });
+    }
+    const { previous, updated } = result;
+    const sameMember =
+      (previous.assignedUserEmail || '').toLowerCase() === (updated.assignedUserEmail || '').toLowerCase();
+
+    if (!sameMember) {
+      // Today's duty: tell the new member on Telegram right away (de-duplicated per member)
+      await notifyDutyIfDue(updated).catch((e) => console.warn('Telegram duty notify skipped:', e));
+      await createNotification({
+        type: 'duty',
+        title: 'Catering duty changed',
+        message: `Catering duty for ${updated.date} changed from ${previous.assignedUserName} to ${updated.assignedUserName}`,
+        actorName: updated.assignedUserName,
+        actorEmail: updated.assignedUserEmail,
+        actorAvatar: updated.assignedUserAvatar || '',
+        link: '/user',
+        changes: [{ field: 'name', from: previous.assignedUserName, to: updated.assignedUserName }],
+      });
+    }
+    await markChanged('duty');
+
+    return NextResponse.json({
+      success: true,
+      data: updated,
+      message: `Duty for ${updated.date} is now with ${updated.assignedUserName}`,
+    });
+  } catch (error: any) {
+    return NextResponse.json(
+      { success: false, error: error.message || 'Failed to change duty member' },
       { status: 500 }
     );
   }

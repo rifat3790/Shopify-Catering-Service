@@ -2968,6 +2968,55 @@ export async function updateDailyDutyStatus(
   return null;
 }
 
+/**
+ * Changes who is on duty for an existing roster entry (same date, status and instructions kept).
+ * Returns the previous and the updated assignment, or null if the entry does not exist.
+ */
+export async function reassignDailyDuty(
+  dutyIdOrDate: string,
+  member: {
+    assignedUserId: string;
+    assignedUserName: string;
+    assignedUserEmail: string;
+    assignedUserAvatar?: string;
+    assignedUserPhone?: string;
+    assignedByUserId?: string;
+    assignedByName?: string;
+  }
+): Promise<{ previous: DailyDutyAssignment; updated: DailyDutyAssignment } | null> {
+  const all = await getAllDailyDuties();
+  const previous = all.find(d => d.id === dutyIdOrDate || d.date === dutyIdOrDate);
+  if (!previous) return null;
+
+  const now = new Date();
+  const fields = {
+    assignedUserId: member.assignedUserId,
+    assignedUserName: member.assignedUserName,
+    assignedUserEmail: member.assignedUserEmail,
+    assignedUserAvatar: member.assignedUserAvatar || '',
+    assignedUserPhone: member.assignedUserPhone || '',
+    ...(member.assignedByUserId ? { assignedByUserId: member.assignedByUserId } : {}),
+    ...(member.assignedByName ? { assignedByName: member.assignedByName } : {}),
+    acknowledged: true,
+    updatedAt: now,
+  };
+
+  try {
+    await connectToDatabase();
+    if (DutyAssignment) {
+      const doc = await DutyAssignment.findOneAndUpdate({ date: previous.date }, { $set: fields }, { new: true });
+      if (!doc) return null;
+    }
+  } catch (err) {
+    console.warn('MongoDB reassignDailyDuty error, updating cache only:', err);
+  }
+
+  const updated: DailyDutyAssignment = { ...previous, ...fields, updatedAt: now.toISOString() };
+  const idx = dailyDutiesCache.findIndex(d => d.date === previous.date);
+  if (idx !== -1) dailyDutiesCache[idx] = updated;
+  return { previous, updated };
+}
+
 export async function deleteDailyDuty(dutyIdOrDate: string): Promise<boolean> {
   try {
     await connectToDatabase();

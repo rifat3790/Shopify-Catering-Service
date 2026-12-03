@@ -111,6 +111,10 @@ function SuperAdminDashboardContent() {
   const [dutyUserId, setDutyUserId] = useState('');
   const [dutyInstructions, setDutyInstructions] = useState('টাকা কালেকশন, নাস্তা ক্রয় এবং সকল মেম্বারদের মাঝে যথাসময়ে পরিবেশন করুন।');
   const [isAssigningDuty, setIsAssigningDuty] = useState(false);
+  // Change the member on an existing roster entry
+  const [editingDuty, setEditingDuty] = useState<DailyDutyAssignment | null>(null);
+  const [editDutyUserId, setEditDutyUserId] = useState('');
+  const [savingDutyEdit, setSavingDutyEdit] = useState(false);
 
   // New user registration modal
   const [isNewUserModalOpen, setIsNewUserModalOpen] = useState(false);
@@ -459,6 +463,59 @@ function SuperAdminDashboardContent() {
         toast.success(`Status updated to ${newStatus}`, 'Updated');
       }
     } catch (e) {}
+  };
+
+  const openEditDuty = (duty: DailyDutyAssignment) => {
+    const current = users.find(
+      u => u.id === duty.assignedUserId || u.email.toLowerCase() === (duty.assignedUserEmail || '').toLowerCase()
+    );
+    setEditDutyUserId(current?.id || '');
+    setEditingDuty(duty);
+  };
+
+  const handleSaveDutyMember = async () => {
+    if (!editingDuty) return;
+    const member = users.find(u => u.id === editDutyUserId);
+    if (!member) {
+      toast.error(language === 'bn' ? 'একজন মেম্বার বেছে নিন' : 'Please choose a member', 'Error');
+      return;
+    }
+    if (member.email.toLowerCase() === (editingDuty.assignedUserEmail || '').toLowerCase()) {
+      setEditingDuty(null);
+      return;
+    }
+    setSavingDutyEdit(true);
+    try {
+      const res = await fetch('/api/duty', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          dutyId: editingDuty.id,
+          date: editingDuty.date,
+          assignedUserId: member.id,
+          assignedUserName: member.name,
+          assignedUserEmail: member.email,
+          assignedUserAvatar: member.avatar,
+          assignedUserPhone: member.phone,
+          assignedByUserId: user?.uid,
+          assignedByName: user?.displayName || 'Super Admin',
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success || !json.data) throw new Error(json.error || 'Failed to change member');
+      setDuties(prev => prev.map(d => (d.date === editingDuty.date ? json.data : d)));
+      toast.success(
+        language === 'bn'
+          ? `${editingDuty.date} তারিখের দায়িত্ব এখন ${member.name}-এর`
+          : `Duty for ${editingDuty.date} is now with ${member.name}`,
+        language === 'bn' ? 'পরিবর্তন হয়েছে' : 'Member Changed'
+      );
+      setEditingDuty(null);
+    } catch (e: any) {
+      toast.error(e.message || 'Failed to change member', 'Error');
+    } finally {
+      setSavingDutyEdit(false);
+    }
   };
 
   const handleDeleteDuty = (duty: DailyDutyAssignment) => {
@@ -1460,6 +1517,14 @@ function SuperAdminDashboardContent() {
 
                               <td className="py-3.5 px-4 sm:px-6 text-right whitespace-nowrap">
                                 <button
+                                  onClick={() => openEditDuty(duty)}
+                                  className="p-1.5 mr-2 rounded-lg bg-emerald-950/60 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/60 transition-colors"
+                                  title={language === 'bn' ? 'মেম্বার পরিবর্তন করুন' : 'Change member'}
+                                  aria-label={language === 'bn' ? 'মেম্বার পরিবর্তন করুন' : 'Change member'}
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
                                   onClick={() => handleDeleteDuty(duty)}
                                   className="p-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-800/60 transition-colors"
                                   title="Cancel assignment"
@@ -2390,6 +2455,91 @@ function SuperAdminDashboardContent() {
               </button>
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {editingDuty && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+          onClick={() => !savingDutyEdit && setEditingDuty(null)}
+        >
+          <div
+            role="dialog"
+            aria-label={language === 'bn' ? 'দায়িত্বপ্রাপ্ত মেম্বার পরিবর্তন' : 'Change duty member'}
+            className="w-full max-w-md rounded-3xl bg-slate-900 border border-emerald-700/60 shadow-2xl p-5 sm:p-6 space-y-4"
+            onClick={e => e.stopPropagation()}
+          >
+            <div>
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <Edit3 className="w-4 h-4 text-emerald-400" />
+                {language === 'bn' ? 'দায়িত্বপ্রাপ্ত মেম্বার পরিবর্তন' : 'Change Duty Member'}
+              </h3>
+              <p className="text-xs text-slate-400 mt-1">
+                {language === 'bn' ? 'তারিখ' : 'Date'}: <span className="font-mono text-amber-300">{editingDuty.date}</span>
+              </p>
+            </div>
+
+            <div className="flex items-center gap-3 p-3 rounded-2xl bg-slate-950/70 border border-slate-800">
+              <img
+                src={editingDuty.assignedUserAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(editingDuty.assignedUserName)}&background=047857&color=fff`}
+                alt={editingDuty.assignedUserName}
+                className="w-9 h-9 rounded-xl object-cover ring-1 ring-amber-500/30"
+              />
+              <div className="min-w-0">
+                <p className="text-[10px] uppercase tracking-wide text-slate-500 font-bold">
+                  {language === 'bn' ? 'বর্তমান মেম্বার' : 'Current member'}
+                </p>
+                <p className="text-sm font-bold text-white truncate">{editingDuty.assignedUserName}</p>
+                <p className="text-[11px] text-slate-400 font-mono truncate">{editingDuty.assignedUserEmail}</p>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">
+                {language === 'bn' ? 'নতুন মেম্বার' : 'New member'}
+              </label>
+              <LuxurySelect
+                value={editDutyUserId}
+                onChange={setEditDutyUserId}
+                searchable={true}
+                placeholder={language === 'bn' ? '-- মেম্বার বেছে নিন --' : '-- Choose a member --'}
+                options={users
+                  .filter(u => u.status !== 'pending')
+                  .map(u => ({
+                    value: u.id,
+                    label: u.name,
+                    subLabel: `${u.department || 'Shopify Team'} • ${u.email}`,
+                  }))}
+              />
+              <p className="text-[11px] text-slate-500 mt-1.5">
+                {language === 'bn'
+                  ? 'স্ট্যাটাস ও নির্দেশনা একই থাকবে। আজকের দায়িত্ব হলে নতুন মেম্বারকে Telegram-এ জানানো হবে।'
+                  : "Status and instructions stay the same. If it's today's duty, the new member is notified on Telegram."}
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingDuty(null)}
+                disabled={savingDutyEdit}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-300 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50"
+              >
+                {language === 'bn' ? 'বাতিল' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveDutyMember}
+                disabled={savingDutyEdit || !editDutyUserId}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 inline-flex items-center gap-1.5"
+              >
+                {savingDutyEdit ? <LuxurySpinnerIcon size="xs" /> : <Check className="w-3.5 h-3.5" />}
+                {savingDutyEdit
+                  ? (language === 'bn' ? 'সেভ হচ্ছে...' : 'Saving...')
+                  : (language === 'bn' ? 'পরিবর্তন সেভ করুন' : 'Save Change')}
+              </button>
+            </div>
           </div>
         </div>
       )}
