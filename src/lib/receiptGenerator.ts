@@ -15,13 +15,20 @@ export function generateReceiptBlob(order: OrderData): Promise<Blob> {
         ? order.items
         : [{ name: order.itemsText || 'Catering Order', quantity: 1, unitPrice: order.totalBill, subtotal: order.totalBill }];
 
-      const estimatedHeight = Math.max(580, 520 + (items.length * 36));
-      canvas.width = width;
-      canvas.height = estimatedHeight;
       const ctx = canvas.getContext('2d');
       if (!ctx) {
         return reject(new Error('Canvas context not available'));
       }
+
+      // Customer note (if any) is wrapped and drawn under the items table
+      const noteText = (order.notes || '').trim();
+      ctx.font = 'italic 13px sans-serif';
+      const noteLines = noteText ? wrapTextLines(ctx, noteText, width - padding * 2 - 30) : [];
+      const noteBlockHeight = noteLines.length > 0 ? 34 + noteLines.length * 18 : 0;
+
+      const estimatedHeight = Math.max(580, 520 + (items.length * 36)) + noteBlockHeight;
+      canvas.width = width;
+      canvas.height = estimatedHeight;
 
       // Background gradient: Dark luxury slate
       const bgGrad = ctx.createLinearGradient(0, 0, width, estimatedHeight);
@@ -101,6 +108,25 @@ export function generateReceiptBlob(order: OrderData): Promise<Blob> {
         ctx.fillText(`৳${item.subtotal.toFixed(2)}`, width - 100, y + 4);
         y += 32;
       });
+
+      // Customer Note
+      if (noteLines.length > 0) {
+        const boxTop = y - 8;
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.12)';
+        ctx.fillRect(padding, boxTop, width - padding * 2, noteBlockHeight - 6);
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.5)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(padding, boxTop, width - padding * 2, noteBlockHeight - 6);
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillText('NOTE', padding + 15, boxTop + 18);
+        ctx.fillStyle = '#fde68a';
+        ctx.font = 'italic 13px sans-serif';
+        noteLines.forEach((line, i) => {
+          ctx.fillText(line, padding + 15, boxTop + 38 + i * 18);
+        });
+        y += noteBlockHeight;
+      }
 
       // Totals Section
       y += 15;
@@ -284,10 +310,14 @@ export async function downloadFullOrdersTableAsImage(
       (o.items && o.items.length > 0
         ? o.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')
         : 'Catering Order');
+    mCtx.font = '13px sans-serif';
     const wrappedItems = wrapTextLines(mCtx, itemDesc, 355);
-    const lineCount = Math.max(1, wrappedItems.length);
+    const noteText = (o.notes || '').trim();
+    mCtx.font = 'italic 12px sans-serif';
+    const wrappedNote = noteText ? wrapTextLines(mCtx, `Note: ${noteText}`, 355) : [];
+    const lineCount = Math.max(1, wrappedItems.length) + wrappedNote.length;
     const rowHeight = Math.max(58, 28 + lineCount * 18);
-    return { order: o, wrappedItems, rowHeight };
+    return { order: o, wrappedItems, wrappedNote, rowHeight };
   });
 
   const totalTableRowsHeight = rowLayouts.reduce((s, r) => s + r.rowHeight, 0);
@@ -585,6 +615,14 @@ export async function downloadFullOrdersTableAsImage(
     layout.wrappedItems.forEach((line, lIdx) => {
       ctx.fillText(line, cols.items, curY + 25 + lIdx * 18);
     });
+    if (layout.wrappedNote.length > 0) {
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = 'italic 12px sans-serif';
+      const noteStart = curY + 25 + layout.wrappedItems.length * 18;
+      layout.wrappedNote.forEach((line, lIdx) => {
+        ctx.fillText(line, cols.items, noteStart + lIdx * 18);
+      });
+    }
 
     // Bill
     ctx.fillStyle = '#fbbf24';

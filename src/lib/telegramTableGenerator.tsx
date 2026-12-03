@@ -42,7 +42,12 @@ export async function generateOrdersTablePngBuffer(
 
   const width = 1180;
   const rowH = 44;
-  const height = Math.max(480, 320 + Math.max(1, displayOrders.length) * rowH + 100 + itemSectionH);
+  const noteRowExtra = 20; // second line under items for a customer note
+  const noteCount = displayOrders.filter((o) => safeAscii(o.notes, '') !== '').length;
+  const height = Math.max(
+    480,
+    320 + Math.max(1, displayOrders.length) * rowH + noteCount * noteRowExtra + 100 + itemSectionH
+  );
 
   const img = new ImageResponse(
     (
@@ -317,6 +322,7 @@ export async function generateOrdersTablePngBuffer(
                     ? o.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')
                     : 'Catering Order')
               ).slice(0, 46);
+              const noteText = safeAscii(o.notes, '').slice(0, 70);
               const diff = Number(o.changeDue) || 0;
               const statusStr = (o.status || 'Pending').toUpperCase();
               const statusBg =
@@ -346,7 +352,14 @@ export async function generateOrdersTablePngBuffer(
                   <span style={{ width: '210px', color: '#f8fafc', fontWeight: 600 }}>
                     {safeAscii(o.customerName, 'Member').slice(0, 22)}
                   </span>
-                  <span style={{ flex: 1, color: '#cbd5e1' }}>{itemsDesc}</span>
+                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+                    <span style={{ color: '#cbd5e1' }}>{itemsDesc}</span>
+                    {noteText && (
+                      <span style={{ color: '#fbbf24', fontSize: '11px', fontStyle: 'italic', marginTop: '3px' }}>
+                        {`Note: ${noteText}`}
+                      </span>
+                    )}
+                  </div>
                   <span style={{ width: '110px', textAlign: 'right', color: '#fbbf24', fontWeight: 700 }}>
                     Tk {(Number(o.totalBill) || 0).toFixed(0)}
                   </span>
