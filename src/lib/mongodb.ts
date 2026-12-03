@@ -16,7 +16,7 @@ if (!MONGODB_URI) {
 
 interface MongooseCache {
   conn: typeof mongoose | null;
-  promise: Promise<typeof mongoose> | null;
+  promise: Promise<typeof mongoose | null> | null;
 }
 
 declare global {
@@ -24,51 +24,82 @@ declare global {
   var mongooseCache: MongooseCache | undefined;
 }
 
-let cached: MongooseCache = global.mongooseCache || { conn: null, promise: null };
-let lastFailedAt = 0;
-const RETRY_INTERVAL_MS = 3000; // Fast retry
-
+const cached: MongooseCache = global.mongooseCache || { conn: null, promise: null };
 if (!global.mongooseCache) {
   global.mongooseCache = cached;
 }
 
-export async function connectToDatabase() {
-  if (cached.conn && mongoose.connection.readyState === 1) {
-    return cached.conn;
+const CONNECT_ATTEMPTS = 3;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const opts: mongoose.ConnectOptions = {
+  bufferCommands: false,
+  maxPoolSize: 10,
+  // Atlas cold starts / serverless instances can take a few seconds to select a server
+  serverSelectionTimeoutMS: 10000,
+  socketTimeoutMS: 45000,
+};
+
+/** Opens (or re-opens) the shared connection, retrying transient failures. */
+async function openConnection(): Promise<typeof mongoose | null> {
+  for (let attempt = 1; attempt <= CONNECT_ATTEMPTS; attempt++) {
+    try {
+      const state = mongoose.connection.readyState;
+      if (state === 1) return mongoose;
+      if (state === 2) {
+        // Already connecting (initial connect or driver reconnect): wait for it
+        await mongoose.connection.asPromise();
+      } else {
+        if (state === 3) await mongoose.disconnect().catch(() => {});
+        await mongoose.connect(MONGODB_URI, opts);
+      }
+      if (mongoose.connection.readyState === 1) {
+        if (attempt > 1) console.log(`✅ MongoDB connected on attempt ${attempt}.`);
+        return mongoose;
+      }
+    } catch (err: any) {
+      console.warn(`❌ MongoDB connect attempt ${attempt}/${CONNECT_ATTEMPTS} failed:`, err?.message || err);
+    }
+    if (attempt < CONNECT_ATTEMPTS) await sleep(400 * attempt);
   }
+  return null;
+}
 
-  // If connection failed within the last 3s, fail fast
-  if (Date.now() - lastFailedAt < RETRY_INTERVAL_MS) {
-    return null;
+/**
+ * Returns the live connection, or null if MongoDB is unreachable after retries.
+ * Never returns a stale handle: callers that get a value can query immediately.
+ */
+export async function connectToDatabase(): Promise<typeof mongoose | null> {
+  if (mongoose.connection.readyState === 1) {
+    cached.conn = mongoose;
+    return mongoose;
   }
-
-  if (!cached.promise || mongoose.connection.readyState === 0) {
-    const opts: mongoose.ConnectOptions = {
-      bufferCommands: false,
-      maxPoolSize: 10,
-      serverSelectionTimeoutMS: 5000,
-    };
-
-    cached.promise = mongoose.connect(MONGODB_URI, opts).then((m) => {
-      console.log('✅ Connected to MongoDB Atlas successfully.');
-      lastFailedAt = 0;
-      return m;
-    }).catch((err) => {
-      lastFailedAt = Date.now();
-      console.warn('❌ MongoDB Connection failed:', err.message);
+  if (!cached.promise) {
+    // One shared attempt for all concurrent requests on this instance
+    cached.promise = openConnection().finally(() => {
       cached.promise = null;
-      return null;
     });
   }
-
-  try {
-    cached.conn = await cached.promise;
-  } catch (e) {
-    lastFailedAt = Date.now();
-    cached.promise = null;
-    return null;
-  }
-
+  const conn = await cached.promise;
+  const connected = (mongoose.connection.readyState as number) === 1;
+  cached.conn = conn && connected ? conn : null;
   return cached.conn;
 }
 
+export class DatabaseUnavailableError extends Error {
+  constructor() {
+    super('Database is temporarily unreachable. Please try again in a moment.');
+    this.name = 'DatabaseUnavailableError';
+  }
+}
+
+/**
+ * Like connectToDatabase, but throws instead of returning null.
+ * Use for reads whose result is shown to people: an error makes the page keep the data it already has,
+ * while an empty fallback list would wrongly show "0 orders" / ৳0 balances.
+ */
+export async function requireDatabase(): Promise<typeof mongoose> {
+  const conn = await connectToDatabase();
+  if (!conn) throw new DatabaseUnavailableError();
+  return conn;
+}

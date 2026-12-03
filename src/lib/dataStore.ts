@@ -1,4 +1,4 @@
-import { connectToDatabase } from './mongodb';
+import { connectToDatabase, DatabaseUnavailableError } from './mongodb';
 import { adminAuth, getFirebaseUsersList } from './firebaseAdmin';
 import { persistentStore } from './persistentStore';
 import { cloudBackupService } from './cloudBackupService';
@@ -141,7 +141,8 @@ export async function getAllUsers(): Promise<UserRecord[]> {
   let deletedSet = new Set<string>();
 
   try {
-    await connectToDatabase();
+    const conn = await connectToDatabase();
+    if (!conn) throw new DatabaseUnavailableError();
 
     // Read deleted_users tombstone list
     if (Setting) {
@@ -200,21 +201,28 @@ export async function getAllUsers(): Promise<UserRecord[]> {
         }
       }
     }
-  } catch (err) {
-    console.warn("MongoDB connection fallback to Firebase users & memory:", err);
+  } catch (err: any) {
+    // Do NOT build a substitute list (it showed everyone with ৳0 balance and the wrong role).
+    // Failing keeps the members/balances the page already shows; the next refresh succeeds.
+    console.warn('MongoDB getAllUsers failed:', err?.message || err);
+    if (cachedUsersResult) return cachedUsersResult; // last real list from the database (this instance)
+    throw err instanceof Error ? err : new DatabaseUnavailableError();
   }
 
   // Pre-calculate real totalSpent and real currentDue strictly from MongoDB orders
+  // (same rules as recalcCustomerTotals: cancelled orders never count)
   const orderStatsMap = new Map<string, { totalSpent: number; currentDue: number }>();
+  let orderStatsOk = false;
   try {
     if (Order) {
-      const orderDocs = await Order.find({}).select('customerEmail userId customerName totalBill paidAmount changeDue status').lean();
+      const orderDocs = await Order.find({ status: { $ne: 'Cancelled' } }).select('customerEmail userId customerName totalBill paidAmount changeDue status').lean();
+      orderStatsOk = true;
       for (const o of orderDocs as any[]) {
         const mail = (o.customerEmail || '').toLowerCase().trim();
         const uid = (o.userId || '').toLowerCase().trim();
         const name = (o.customerName || '').toLowerCase().trim();
         const bill = Number(o.totalBill) || 0;
-        const isDue = o.status === 'Due' || o.changeDue < 0;
+        const isDue = o.status === 'Due' || o.status === 'Partial' || Number(o.changeDue) < 0;
         const due = isDue ? Math.max(0, bill - (Number(o.paidAmount) || 0)) : 0;
 
         const keys = [mail, uid, name].filter(Boolean);
@@ -243,13 +251,14 @@ export async function getAllUsers(): Promise<UserRecord[]> {
       const userName = (d.name || '').toLowerCase().trim();
 
       const stats = orderStatsMap.get(userMail) || (userUid ? orderStatsMap.get(userUid) : undefined) || (userName ? orderStatsMap.get(userName) : undefined);
-      const realSpent = stats ? stats.totalSpent : 0;
+      // If the stats query failed, keep the stored numbers instead of showing (and saving) zeros
+      const realSpent = orderStatsOk ? (stats ? stats.totalSpent : 0) : Number(d.totalSpent) || 0;
       const realDue = typeof d.currentDue === 'number' && d.currentDue > 0
         ? d.currentDue
-        : (stats ? stats.currentDue : 0);
+        : (orderStatsOk ? (stats ? stats.currentDue : 0) : Number(d.currentDue) || 0);
 
-      // Auto-heal User record in MongoDB Atlas if stale
-      if (User && (Number(d.totalSpent) !== realSpent || Number(d.currentDue) !== realDue)) {
+      // Auto-heal User record in MongoDB Atlas if stale (only from a successful stats read)
+      if (orderStatsOk && User && (Number(d.totalSpent) !== realSpent || Number(d.currentDue) !== realDue)) {
         User.updateOne({ _id: d._id }, { $set: { totalSpent: realSpent, currentDue: realDue } }).catch(() => {});
       }
 
@@ -1200,9 +1209,12 @@ export async function getAllOrders(): Promise<OrderData[]> {
     return cachedOrdersResult;
   }
 
+  let lastErr: any = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
   try {
     const db = await connectToDatabase();
-    if (db && Order) {
+    if (!db) throw new DatabaseUnavailableError();
+    if (Order) {
       const docs = await Order.find().sort({ createdAt: -1 }).lean();
       const mapped = docs.map((d: any) => {
         let avatar = d.customerAvatar;
@@ -1236,22 +1248,16 @@ export async function getAllOrders(): Promise<OrderData[]> {
       return mapped;
     }
   } catch (err: any) {
+    lastErr = err;
     cloudBackupService.setMongoHealthy(false, err?.message);
-    console.warn("MongoDB getAllOrders error, fallback to persistent backup store:", err);
+    console.warn(`MongoDB getAllOrders attempt ${attempt} failed:`, err?.message || err);
+  }
   }
 
-  let pOrders = persistentStore.getOrders();
-  if (!pOrders || pOrders.length === 0) {
-    const snapshot = cloudBackupService.restoreLatestSnapshot();
-    if (snapshot && snapshot.orders.length > 0) {
-      pOrders = snapshot.orders;
-      pOrders.forEach(o => persistentStore.saveOrder(o));
-    }
-  }
-
-  cachedOrdersResult = pOrders;
-  lastOrdersFetch = now;
-  return pOrders;
+  // Never answer with an empty/local fallback list: that is what made every order "disappear"
+  // (and could send a 0-order Telegram report). Failing lets pages keep what they already show
+  // and lets the scheduler retry.
+  throw lastErr instanceof Error ? lastErr : new DatabaseUnavailableError();
 }
 
 // ---------- Order helpers ----------
@@ -2782,7 +2788,8 @@ let dailyDutiesCache: DailyDutyAssignment[] = [];
 
 export async function getAllDailyDuties(): Promise<DailyDutyAssignment[]> {
   try {
-    await connectToDatabase();
+    const conn = await connectToDatabase();
+    if (!conn) throw new DatabaseUnavailableError();
     if (DutyAssignment) {
       const docs = await DutyAssignment.find({}).sort({ date: -1 }).lean();
       const mapped: DailyDutyAssignment[] = (docs as any[]).map(d => ({
@@ -2805,8 +2812,11 @@ export async function getAllDailyDuties(): Promise<DailyDutyAssignment[]> {
       dailyDutiesCache = mapped;
       return mapped;
     }
-  } catch (err) {
-    console.warn("MongoDB getAllDailyDuties error, using cache:", err);
+  } catch (err: any) {
+    console.warn('MongoDB getAllDailyDuties failed:', err?.message || err);
+    // The per-instance cache is empty on a fresh server: returning it showed "No duty assignments"
+    if (dailyDutiesCache.length > 0) return dailyDutiesCache;
+    throw err instanceof Error ? err : new DatabaseUnavailableError();
   }
   return dailyDutiesCache;
 }

@@ -11,7 +11,12 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const limit = Number(searchParams.get('limit')) || 50;
-  const data = await listNotifications(limit);
+  let data;
+  try {
+    data = await listNotifications(limit);
+  } catch (err: any) {
+    return NextResponse.json({ success: false, error: err?.message || 'Failed to load notifications' }, { status: 503 });
+  }
   return NextResponse.json(
     { success: true, data },
     { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' } }

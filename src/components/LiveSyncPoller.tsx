@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import '@/lib/fetchRetry'; // installs GET retry before any page fetches
 import { emitLiveChange } from '@/lib/liveSync';
 import { LIVE_TOPICS, LiveTopic, LiveVersions } from '@/lib/liveTopics';
 

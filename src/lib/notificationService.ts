@@ -109,10 +109,13 @@ export async function listNotifications(limit = 50): Promise<NotificationData[]>
       const docs = await Notification.find({}).sort({ createdAt: -1 }).limit(safeLimit).lean();
       return (docs as any[]).map(toData);
     }
+    throw new Error('Database is temporarily unreachable');
   } catch (err) {
-    console.warn('listNotifications fallback:', err);
+    console.warn('listNotifications failed:', err);
+    // Only fall back to memory when it holds something; an empty list would wipe the bell
+    if (memNotifications.length > 0) return memNotifications.slice(0, safeLimit);
+    throw err;
   }
-  return memNotifications.slice(0, safeLimit);
 }
 
 export async function clearNotifications(): Promise<void> {
