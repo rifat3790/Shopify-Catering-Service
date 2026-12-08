@@ -45,6 +45,8 @@ const DEFAULT_CATERING_DISHES: MenuItemData[] = [
   { _id: 'def-somocha', name: 'Somocha (সমুচা)', nameBn: 'সমুচা', price: 10, category: 'Refreshments', description: 'Fresh hot somocha', descriptionBn: 'গরম সমুচা', imageUrl: '', isAvailable: true, popular: true },
   { _id: 'def-dalsobji', name: 'Dal Sobji (ডাল সবজি)', nameBn: 'ডাল সবজি', price: 10, category: 'Refreshments', description: 'Fresh hot dal sobji', descriptionBn: 'ডাল সবজি', imageUrl: '', isAvailable: true, popular: true },
   { _id: 'def-porota', name: 'Porota (পরোটা)', nameBn: 'পরোটা', price: 10, category: 'Refreshments', description: 'Warm flaky porota', descriptionBn: 'গরম পরোটা', imageUrl: '', isAvailable: true, popular: true },
+  { _id: 'def-alu-vaji', name: 'Alu Vaji (আলু ভাজি)', nameBn: 'আলু ভাজি', price: 20, category: 'Refreshments', description: 'Fresh hot alu vaji', descriptionBn: 'গরম আলু ভাজি', imageUrl: '', isAvailable: true, popular: true },
+  { _id: 'def-dim-vaji', name: 'Dim Vaji (ডিম ভাজি)', nameBn: 'ডিম ভাজি', price: 20, category: 'Refreshments', description: 'Fresh hot dim vaji', descriptionBn: 'গরম ডিম ভাজি', imageUrl: '', isAvailable: true, popular: true },
 ];
 
 interface CustomItem {
