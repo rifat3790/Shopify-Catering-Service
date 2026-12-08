@@ -2,6 +2,8 @@ import { connectToDatabase } from './mongodb';
 import Notification, { NotificationType } from './models/Notification';
 import { markChanged } from './liveSyncServer';
 import { OrderData } from './types';
+import { sendPush } from './pushService';
+import { formatNotification, formatChange } from './notificationFormat';
 
 /** One "what changed" row on an order-update notification (values are display strings). */
 export interface NotificationChange {
@@ -98,7 +100,48 @@ export async function createNotification(input: NewNotification): Promise<Notifi
     memNotifications.splice(200);
   }
   await markChanged('notifications');
+  await pushNotificationToDevices(saved).catch((e) => console.warn('Push for notification failed:', e));
   return saved;
+}
+
+const PUSH_ICONS: Record<string, string> = {
+  order_new: '🛒',
+  order_updated: '✏️',
+  order_deleted: '🗑️',
+  duty: '🚨',
+  menu: '🍽️',
+  orders_open: '🟢',
+  orders_closed: '🔴',
+};
+
+/**
+ * Sends a notification-center entry as a system notification (outside the browser) to every member's
+ * devices, except the person who caused it. English first, then Bangla, so everyone understands it.
+ */
+async function pushNotificationToDevices(n: NotificationData): Promise<void> {
+  const en = formatNotification(n as any, 'en');
+  const bn = formatNotification(n as any, 'bn');
+  const cancelled = n.type === 'order_updated' && /cancel/i.test(n.title);
+  const icon = cancelled ? '❌' : PUSH_ICONS[n.type] || '🔔';
+
+  const lines: string[] = [en.body];
+  if (n.amount > 0 && n.type.startsWith('order')) lines.push(`Bill: ৳${n.amount.toFixed(0)}`);
+  (n.changes || []).slice(0, 3).forEach((c) => {
+    const r = formatChange(c as any, 'en');
+    lines.push(`${r.label}: ${r.from} → ${r.to}`);
+  });
+  if (bn.body && bn.body !== en.body) lines.push(bn.body);
+
+  await sendPush(
+    { excludeEmails: n.actorEmail ? [n.actorEmail] : [] },
+    {
+      title: `${icon} ${en.title}${n.orderNumber ? ` · ${n.orderNumber}` : ''}`,
+      body: lines.join('\n'),
+      url: n.link || '/',
+      tag: `sc-${n.id}`,
+      priority: n.type === 'duty' ? 'urgent' : 'high',
+    }
+  );
 }
 
 export async function listNotifications(limit = 50): Promise<NotificationData[]> {

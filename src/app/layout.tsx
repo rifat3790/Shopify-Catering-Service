@@ -10,6 +10,7 @@ import OrderCutoffTicker from '@/components/OrderCutoffTicker';
 import UserActivityTracker from '@/components/UserActivityTracker';
 import DailyDutyNotificationDialog from '@/components/DailyDutyNotificationDialog';
 import LiveSyncPoller from '@/components/LiveSyncPoller';
+import PushNotificationManager from '@/components/PushNotificationManager';
 import { NotificationProvider } from '@/context/NotificationContext';
 
 export const metadata: Metadata = {
@@ -53,6 +54,7 @@ export default function RootLayout({
                 <OrderCutoffTicker />
                 <UserActivityTracker />
                 <DailyDutyNotificationDialog />
+                <PushNotificationManager />
                 <div className="flex-1 min-h-0 flex flex-col min-w-0">
                   {children}
                 </div>

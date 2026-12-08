@@ -11,6 +11,7 @@ import {
 import { notifyDutyIfDue } from '@/lib/telegramService';
 import { markChanged } from '@/lib/liveSyncServer';
 import { createNotification } from '@/lib/notificationService';
+import { pushDutyAssigned, pushDutyMovedAway } from '@/lib/dutyPush';
 
 // GET: fetch duties (all or for a specific date)
 export async function GET(request: Request) {
@@ -84,6 +85,8 @@ export async function POST(request: Request) {
 
     // Telegram alert: sent now if the duty is for today (once per assignee); future duties are sent on their day by the scheduler
     await notifyDutyIfDue(duty).catch((e) => console.warn('Telegram duty notify skipped:', e));
+    // Browser push (outside the site, even when it is closed) straight to the selected member
+    await pushDutyAssigned(duty).catch((e) => console.warn('Duty push skipped:', e));
 
     await markChanged('duty');
     await createNotification({
@@ -183,6 +186,8 @@ export async function PUT(request: Request) {
     if (!sameMember) {
       // Today's duty: tell the new member on Telegram right away (de-duplicated per member)
       await notifyDutyIfDue(updated).catch((e) => console.warn('Telegram duty notify skipped:', e));
+      await pushDutyAssigned(updated).catch((e) => console.warn('Duty push skipped:', e));
+      await pushDutyMovedAway(previous, updated).catch((e) => console.warn('Duty push skipped:', e));
       await createNotification({
         type: 'duty',
         title: 'Catering duty changed',

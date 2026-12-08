@@ -8,10 +8,12 @@ try {
   // Graceful fallback if runtime restricts dns.setServers
 }
 
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://Shopify_Catering:ATxIhtQyoI4o86Zr@cluster0.tma46bj.mongodb.net/shopify_catering?retryWrites=true&w=majority';
+// Connection string comes only from the environment (.env.local locally, project settings on Vercel).
+// Never hard-code credentials here: this file is committed to GitHub.
+const MONGODB_URI = (process.env.MONGODB_URI || '').trim();
 
 if (!MONGODB_URI) {
-  throw new Error('Please define the MONGODB_URI environment variable inside .env.local');
+  console.error('MONGODB_URI is not set. Add it to .env.local (local) or the hosting environment variables.');
 }
 
 interface MongooseCache {
@@ -42,6 +44,7 @@ const opts: mongoose.ConnectOptions = {
 
 /** Opens (or re-opens) the shared connection, retrying transient failures. */
 async function openConnection(): Promise<typeof mongoose | null> {
+  if (!MONGODB_URI) return null;
   for (let attempt = 1; attempt <= CONNECT_ATTEMPTS; attempt++) {
     try {
       const state = mongoose.connection.readyState;

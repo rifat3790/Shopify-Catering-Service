@@ -18,6 +18,14 @@ const nextConfig = {
   async headers() {
     return [
       {
+        // The push worker must always be fresh so fixes reach every browser
+        source: '/sw.js',
+        headers: [
+          { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
+          { key: 'Service-Worker-Allowed', value: '/' },
+        ],
+      },
+      {
         source: '/:all*(svg|jpg|png|webp|avif|ico|woff|woff2)',
         headers: [
           {
