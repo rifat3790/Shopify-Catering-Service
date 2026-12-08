@@ -8,7 +8,7 @@ import PushSubscription from './models/PushSubscription';
  */
 const PUBLIC_KEY = (process.env.VAPID_PUBLIC_KEY || '').trim();
 const PRIVATE_KEY = (process.env.VAPID_PRIVATE_KEY || '').trim();
-const SUBJECT = (process.env.VAPID_SUBJECT || 'https://shopify-catering-service.vercel.app').trim();
+const SUBJECT = (process.env.VAPID_SUBJECT || 'https://shopifycateringservice.vercel.app').trim();
 
 let configured = false;
 function ensureConfigured(): boolean {

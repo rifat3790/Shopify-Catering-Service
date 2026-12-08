@@ -43,7 +43,7 @@ interface LogItem {
 const SITE_URL = (
   process.env.NEXT_PUBLIC_BASE_URL ||
   (typeof window !== 'undefined' ? window.location.origin : '') ||
-  'https://shopify-catering-service.vercel.app'
+  'https://shopifycateringservice.vercel.app'
 ).replace(/\/+$/, '');
 
 export default function TelegramBotPanel() {

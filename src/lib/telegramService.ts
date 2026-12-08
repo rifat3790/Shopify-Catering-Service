@@ -10,7 +10,12 @@ import DutyAssignment from './models/DutyAssignment';
 export const DEFAULT_TELEGRAM_BOT_TOKEN =
   process.env.TELEGRAM_BOT_TOKEN || ''; // real token lives in env or the DB settings — never in source
 
-export const DEFAULT_WEBSITE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://shopify-catering-service.vercel.app/';
+export const DEFAULT_WEBSITE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://shopifycateringservice.vercel.app/';
+
+/** The site moved from shopify-catering-service.vercel.app; saved settings still pointing there use the new domain. */
+function migrateWebsiteUrl(url: unknown): string {
+  return String(url || '').replace(/shopify-catering-service\.vercel\.app/gi, 'shopifycateringservice.vercel.app');
+}
 
 export interface TelegramGroupTarget {
   chatId: string;
@@ -85,7 +90,7 @@ export async function getTelegramSettings(): Promise<TelegramSettingsData> {
           ...DEFAULT_TELEGRAM_SETTINGS,
           ...val,
           botToken: val.botToken || DEFAULT_TELEGRAM_BOT_TOKEN,
-          websiteUrl: val.websiteUrl || DEFAULT_WEBSITE_URL,
+          websiteUrl: migrateWebsiteUrl(val.websiteUrl) || DEFAULT_WEBSITE_URL,
           // An empty list means the admin removed all groups — don't resurrect the default group
           groups: Array.isArray(val.groups) ? val.groups : DEFAULT_TELEGRAM_SETTINGS.groups,
           logs: Array.isArray(val.logs) ? val.logs : [],
