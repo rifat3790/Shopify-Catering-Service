@@ -56,6 +56,23 @@ interface CustomItem {
   qty: number;
 }
 
+/** Matches a team member record by email, userId, or case-insensitive display name. */
+function findMemberRecord(list: any[], ...candidates: Array<string | undefined | null>) {
+  for (const raw of candidates) {
+    const val = (raw || '').trim();
+    if (!val) continue;
+    const key = val.toLowerCase();
+    const match = list.find(
+      (u: any) =>
+        (u.email || '').trim().toLowerCase() === key ||
+        (u.id && u.id === val) ||
+        (u.name || '').trim().toLowerCase() === key
+    );
+    if (match) return match;
+  }
+  return undefined;
+}
+
 export default function QuickOrderModal({
   isOpen,
   onClose,
@@ -73,7 +90,9 @@ export default function QuickOrderModal({
   const { language } = useLanguage();
   const { toast } = useToast();
   const [customerName, setCustomerName] = useState(prefillCustomer || user?.displayName || user?.name || '');
-  const [customerAvatar, setCustomerAvatar] = useState(user?.photoURL || user?.avatar || '');
+  const [customerAvatar, setCustomerAvatar] = useState(
+    prefillCustomer || editingOrder ? '' : (user?.photoURL || user?.avatar || '')
+  );
   const [department, setDepartment] = useState('Shopify Team');
   const [allMembers, setAllMembers] = useState<any[]>(() => {
     return getClientCache<any[]>('members_list') || [];
@@ -90,7 +109,9 @@ export default function QuickOrderModal({
   const [paidAmount, setPaidAmount] = useState<number>(0);
   const [paymentMethod, setPaymentMethod] = useState<'Cash' | 'bKash' | 'Nagad' | 'Wallet' | 'Card'>('Cash');
   const [depositChangeToWallet, setDepositChangeToWallet] = useState<boolean>(true);
-  const [liveBalance, setLiveBalance] = useState<number>(user?.balance || 0);
+  const [liveBalance, setLiveBalance] = useState<number>(
+    prefillCustomer || editingOrder ? 0 : (user?.balance || 0)
+  );
   const [notes, setNotes] = useState('');
   const [orderStatusOverride, setOrderStatusOverride] = useState<'Auto' | OrderData['status']>('Auto');
   const [submitting, setSubmitting] = useState(false);
@@ -112,9 +133,19 @@ export default function QuickOrderModal({
       setNewCustomPrice(0);
       setNewCustomQty(1);
       if (editingOrder) {
+        const cachedOwner = findMemberRecord(
+          allMembers,
+          editingOrder.customerEmail,
+          editingOrder.userId,
+          editingOrder.customerName
+        );
+        const ownerAvatar =
+          editingOrder.customerAvatar && !editingOrder.customerAvatar.includes('ui-avatars.com')
+            ? editingOrder.customerAvatar
+            : (cachedOwner?.avatar || editingOrder.customerAvatar || '');
         setCustomerName(editingOrder.customerName || '');
-        setCustomerAvatar(editingOrder.customerAvatar || user?.photoURL || user?.avatar || '');
-        setDepartment(editingOrder.customerDepartment || 'Shopify Team');
+        setCustomerAvatar(ownerAvatar);
+        setDepartment(editingOrder.customerDepartment || cachedOwner?.department || 'Shopify Team');
         setPaidAmount(Number(editingOrder.paidAmount) || 0);
         setPaymentMethod((editingOrder.paymentMethod as any) || 'Cash');
         setNotes(editingOrder.notes || '');
@@ -197,7 +228,7 @@ export default function QuickOrderModal({
         }
       }
 
-      setLiveBalance(user?.balance || 0);
+      setLiveBalance(!editingOrder && !prefillCustomer ? (user?.balance || 0) : 0);
 
       // Fetch fresh members & live balance from database
       fetch('/api/users')
@@ -207,25 +238,35 @@ export default function QuickOrderModal({
             setAllMembers(res.data);
             setClientCache('members_list', res.data);
             if (prefillCustomer) {
-              const target = res.data.find((u: any) =>
-                u.name?.toLowerCase() === prefillCustomer.toLowerCase() ||
-                u.id === prefillCustomer ||
-                u.email?.toLowerCase() === prefillCustomer.toLowerCase()
-              );
+              const target = findMemberRecord(res.data, prefillCustomer);
               if (target) {
                 setCustomerName(target.name);
                 if (target.department) setDepartment(target.department);
-                if (target.avatar) setCustomerAvatar(target.avatar);
+                setCustomerAvatar(target.avatar || '');
                 if (target.balance !== undefined) setLiveBalance(Number(target.balance) || 0);
               }
-            } else {
-              const found = res.data.find((u: any) =>
-                u.email?.toLowerCase() === (user?.email || '').toLowerCase() ||
-                u.id === user?.uid
+            } else if (editingOrder) {
+              // Resolve the order's actual owner — NEVER overwrite with the logged-in admin's photo/department
+              const owner = findMemberRecord(
+                res.data,
+                editingOrder.customerEmail,
+                editingOrder.userId,
+                editingOrder.customerName
               );
+              if (owner) {
+                if (owner.balance !== undefined) setLiveBalance(Number(owner.balance) || 0);
+                if ((!editingOrder.customerAvatar || editingOrder.customerAvatar.includes('ui-avatars.com')) && owner.avatar) {
+                  setCustomerAvatar(owner.avatar);
+                }
+                if (!editingOrder.customerDepartment && owner.department) {
+                  setDepartment(owner.department);
+                }
+              }
+            } else {
+              const found = findMemberRecord(res.data, user?.email, user?.uid);
               if (found) {
                 // Always use the member's current profile name from the database (reflects profile renames)
-                if (!editingOrder && found.name) {
+                if (found.name) {
                   const selfFallbacks = ['', 'member', (user?.displayName || '').toLowerCase(), (user?.name || '').toLowerCase(), (user?.email || '').split('@')[0].toLowerCase()];
                   setCustomerName(prev => (selfFallbacks.includes((prev || '').trim().toLowerCase()) ? found.name : prev));
                 }
@@ -401,7 +442,6 @@ export default function QuickOrderModal({
     }
 
     const finalCust = customerName.trim() || prefillCustomer || user?.displayName || user?.name || user?.email?.split('@')[0] || 'Member';
-    const finalAvatar = customerAvatar || user?.photoURL || user?.avatar || '';
 
     // If user filled in custom dish inputs but didn't click "Add", automatically include it
     const effectiveItemsList = [...itemsList];
@@ -444,12 +484,7 @@ export default function QuickOrderModal({
     const selfNames = [user?.displayName, user?.name, user?.email?.split('@')[0]]
       .filter(Boolean)
       .map((n) => String(n).trim().toLowerCase());
-    const matchedMember = allMembers.find(
-      (m: any) =>
-        (m.name || '').trim().toLowerCase() === nameKey ||
-        (m.email || '').toLowerCase() === nameKey ||
-        (m.id && m.id === finalCust.trim())
-    );
+    const matchedMember = findMemberRecord(allMembers, finalCust);
     let resolvedEmail = '';
     let resolvedUserId = '';
     if (editingOrder) {
@@ -471,6 +506,19 @@ export default function QuickOrderModal({
       resolvedEmail = user?.email || '';
       resolvedUserId = user?.uid || '';
     }
+
+    const isSameEditingCustomer = Boolean(
+      editingOrder &&
+      nameKey === (editingOrder.customerName || '').trim().toLowerCase()
+    );
+    const isSelfCustomer = Boolean(
+      (resolvedEmail && resolvedEmail.toLowerCase() === (user?.email || '').toLowerCase()) ||
+      (resolvedUserId && resolvedUserId === user?.uid) ||
+      (!resolvedEmail && !resolvedUserId && selfNames.includes(nameKey))
+    );
+    const finalAvatar = isSameEditingCustomer
+      ? (customerAvatar || editingOrder?.customerAvatar || matchedMember?.avatar || (isSelfCustomer ? (user?.photoURL || user?.avatar || '') : ''))
+      : (matchedMember?.avatar || (isSelfCustomer ? (customerAvatar || user?.photoURL || user?.avatar || '') : ''));
 
     const effChange = paymentMethod === 'Wallet' ? 0 : effectivePaid - effectiveBill;
     const willDepositChange = Boolean(paymentMethod === 'Cash' && depositChangeToWallet && effChange > 0);
@@ -621,38 +669,70 @@ export default function QuickOrderModal({
               )}
             </div>
 
-            {user && (
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 sm:gap-3 p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 shadow-sm">
-                <div className="flex items-center gap-3 min-w-0 w-full sm:w-auto">
-                  <img
-                    src={customerAvatar || user.photoURL || user.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(customerName || 'User')}&background=047857&color=fff`}
-                    alt="Profile"
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(customerName || 'User')}&background=047857&color=fff`;
-                    }}
-                    className="w-10 h-10 rounded-full object-cover ring-2 ring-emerald-500/40 shrink-0"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold text-slate-900 dark:text-white truncate flex items-center gap-1.5">
-                      <span>{customerName || user.displayName || 'Member'}</span>
-                      <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/40 font-mono">
-                        Profile Active
-                      </span>
-                    </p>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate font-mono">{user.email}</p>
+            {user && (() => {
+              const nameKey = customerName.trim().toLowerCase();
+              const matchedPreview = findMemberRecord(allMembers, customerName);
+              const isSameEditOwner = Boolean(
+                editingOrder &&
+                nameKey === (editingOrder.customerName || '').trim().toLowerCase()
+              );
+              const isSelfPreview = Boolean(
+                !editingOrder &&
+                !prefillCustomer &&
+                (
+                  !nameKey ||
+                  (matchedPreview?.email && matchedPreview.email.toLowerCase() === (user.email || '').toLowerCase()) ||
+                  nameKey === (user.displayName || user.name || '').trim().toLowerCase() ||
+                  nameKey === (user.email?.split('@')[0] || '').trim().toLowerCase()
+                )
+              );
+              const previewAvatar =
+                customerAvatar ||
+                matchedPreview?.avatar ||
+                (isSameEditOwner ? editingOrder?.customerAvatar : '') ||
+                (isSelfPreview ? (user.photoURL || user.avatar || '') : '') ||
+                `https://ui-avatars.com/api/?name=${encodeURIComponent(customerName || 'User')}&background=047857&color=fff`;
+              const previewEmail =
+                matchedPreview?.email ||
+                (isSameEditOwner ? editingOrder?.customerEmail : '') ||
+                (isSelfPreview ? user.email : '') ||
+                '';
+
+              return (
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 sm:gap-3 p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 shadow-sm">
+                  <div className="flex items-center gap-3 min-w-0 w-full sm:w-auto">
+                    <img
+                      src={previewAvatar}
+                      alt="Profile"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(customerName || 'User')}&background=047857&color=fff`;
+                      }}
+                      className="w-10 h-10 rounded-full object-cover ring-2 ring-emerald-500/40 shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate flex items-center gap-1.5">
+                        <span>{customerName || user.displayName || 'Member'}</span>
+                        <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/40 font-mono">
+                          Profile Active
+                        </span>
+                      </p>
+                      {previewEmail && (
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate font-mono">{previewEmail}</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="text-left sm:text-right w-full sm:w-auto shrink-0 bg-white dark:bg-slate-900/90 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-emerald-700/50 flex sm:block items-center justify-between shadow-xs">
+                    <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 uppercase block">
+                      {language === 'bn' ? 'ওয়ালেট ব্যালেন্স' : 'Wallet Balance'}
+                    </span>
+                    <span className="text-sm sm:text-base font-extrabold font-mono text-amber-700 dark:text-amber-300">
+                      ৳{Number(liveBalance || 0).toFixed(2)}
+                    </span>
                   </div>
                 </div>
-
-                <div className="text-left sm:text-right w-full sm:w-auto shrink-0 bg-white dark:bg-slate-900/90 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-emerald-700/50 flex sm:block items-center justify-between shadow-xs">
-                  <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 uppercase block">
-                    {language === 'bn' ? 'ওয়ালেট ব্যালেন্স' : 'Wallet Balance'}
-                  </span>
-                  <span className="text-sm sm:text-base font-extrabold font-mono text-amber-700 dark:text-amber-300">
-                    ৳{(liveBalance ?? user.balance ?? 0).toFixed(2)}
-                  </span>
-                </div>
-              </div>
-            )}
+              );
+            })()}
 
             <div className="relative">
               <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
@@ -665,11 +745,13 @@ export default function QuickOrderModal({
                 onChange={(e) => {
                   const val = e.target.value;
                   setCustomerName(val);
-                  const match = allMembers.find((u: any) => u.name?.toLowerCase() === val.toLowerCase());
+                  const match = findMemberRecord(allMembers, val);
                   if (match) {
-                    if (match.department) setDepartment(match.department);
-                    if (match.avatar) setCustomerAvatar(match.avatar);
+                    setDepartment(match.department || 'Shopify Team');
+                    setCustomerAvatar(match.avatar || '');
                     if (match.balance !== undefined) setLiveBalance(Number(match.balance) || 0);
+                  } else if (!editingOrder || val.trim().toLowerCase() !== (editingOrder.customerName || '').trim().toLowerCase()) {
+                    setCustomerAvatar('');
                   }
                 }}
                 placeholder={language === 'bn' ? 'গ্রাহকের নাম লিখুন' : 'Enter customer name'}

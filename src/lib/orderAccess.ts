@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from './mongodb';
 import Order from './models/Order';
-import { fbFindOrder } from './firebaseDb';
+import User from './models/User';
+import { fbFindOrder, fbFindUser } from './firebaseDb';
 import { getRequester, isAdminRole, isSelf, unauthorized, forbidden, Requester } from './serverAuth';
 import { evaluateOrderAllowed, getOrderControl } from './orderControl';
 
@@ -59,12 +60,80 @@ export async function authorizeOrderModify(request: Request, id: string): Promis
   return forbidden('You can only change your own orders.');
 }
 
-/** Fields a non-admin owner may never change on their own order. */
+/** Fields a caller may never spoof, plus privileged fields restricted to admins. */
 export function stripPrivilegedOrderFields(who: Requester, updates: any) {
-  if (isAdminRole(who)) return updates;
+  const {
+    lastEditedByName: _en,
+    lastEditedByEmail: _ee,
+    lastEditedByAvatar: _ea,
+    lastEditedAt: _et,
+    ...cleanUpdates
+  } = updates || {};
+
+  if (isAdminRole(who)) return cleanUpdates;
   // paymentMethod is locked too: switching Wallet -> Cash would refund the wallet while the order stays "Paid"
-  const { status, paidAmount, customerEmail, userId, customerName, paymentMethod, depositChangeToWallet, ...rest } = updates || {};
+  const {
+    status,
+    paidAmount,
+    customerEmail,
+    userId,
+    customerName,
+    customerAvatar,
+    customerDepartment,
+    paymentMethod,
+    depositChangeToWallet,
+    ...rest
+  } = cleanUpdates;
   // Owners may still mark a cancellation of their own order
   if (status === 'Cancelled') (rest as any).status = 'Cancelled';
   return rest;
+}
+
+export interface OrderEditorMetadata {
+  lastEditedByName: string;
+  lastEditedByEmail: string;
+  lastEditedByAvatar: string;
+  lastEditedAt: string;
+}
+
+/** Resolves the authenticated editor's display profile server-side for order audit tooltips. */
+export async function resolveEditorMetadata(who: Requester): Promise<OrderEditorMetadata> {
+  const email = (who.email || '').toLowerCase().trim();
+  let name = '';
+  let avatar = '';
+
+  try {
+    const db = await connectToDatabase();
+    if (db && User && (email || who.uid)) {
+      const or: any[] = [];
+      if (email) or.push({ email });
+      if (who.uid) or.push({ uid: who.uid });
+      const u: any = await User.findOne({ $or: or }).select('name avatar').lean();
+      if (u) {
+        name = u.name || '';
+        avatar = u.avatar || '';
+      }
+    }
+  } catch {
+    // Fall through to Firebase fallback
+  }
+
+  if (!name) {
+    const fbUser = await fbFindUser(email || who.uid).catch(() => null);
+    if (fbUser) {
+      name = fbUser.name || '';
+      avatar = avatar || fbUser.avatar || '';
+    }
+  }
+
+  if (!name) {
+    name = email ? email.split('@')[0] : 'Admin';
+  }
+
+  return {
+    lastEditedByName: name,
+    lastEditedByEmail: email,
+    lastEditedByAvatar: avatar,
+    lastEditedAt: new Date().toISOString(),
+  };
 }

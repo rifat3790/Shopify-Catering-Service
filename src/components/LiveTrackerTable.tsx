@@ -5,6 +5,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { OrderData } from '@/lib/types';
 import LuxuryLoader from '@/components/LuxuryLoader';
+import { OrderCustomerCell } from '@/components/OrderCustomerCell';
 import {
   Search,
   Filter,
@@ -242,27 +243,14 @@ export default function LiveTrackerTable({
                   >
                     {/* Customer Column */}
                     <td className="py-3.5 px-4 sm:px-6">
-                      <div className="flex items-center gap-2.5">
-                        <img
-                          src={
-                            order.customerAvatar ||
-                            `https://ui-avatars.com/api/?name=${encodeURIComponent(order.customerName || 'Customer')}&background=047857&color=fff`
-                          }
-                          alt={order.customerName}
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(order.customerName || 'Customer')}&background=047857&color=fff`;
-                          }}
-                          className="w-8 h-8 rounded-full object-cover ring-2 ring-emerald-500/40 shrink-0"
-                        />
-                        <div>
-                          <p className="font-semibold text-slate-900 dark:text-white tracking-wide flex items-center gap-1.5">
-                            {order.customerName}
-                          </p>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                            {order.orderNumber}
-                          </p>
-                        </div>
-                      </div>
+                      <OrderCustomerCell
+                        order={order}
+                        subtitle={order.orderNumber}
+                        avatarSize="sm"
+                        ringClass="ring-2 ring-emerald-500/40"
+                        nameClassName="font-semibold text-slate-900 dark:text-white tracking-wide flex items-center gap-1.5"
+                        subtitleClassName="text-[11px] text-slate-500 dark:text-slate-400"
+                      />
                     </td>
 
                     {/* Ordered Items Column */}

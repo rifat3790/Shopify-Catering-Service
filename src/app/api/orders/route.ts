@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getAllOrders, createOrder, updateOrder, deleteOrder, getLastOrdersSource } from '@/lib/dataStore';
 import { filterOrdersByDate, DateFilterType } from '@/lib/dateFilterUtils';
-import { authorizeOrderCreate, authorizeOrderModify, stripPrivilegedOrderFields } from '@/lib/orderAccess';
+import { authorizeOrderCreate, authorizeOrderModify, stripPrivilegedOrderFields, resolveEditorMetadata } from '@/lib/orderAccess';
 import { markChanged } from '@/lib/liveSyncServer';
 import { notifyOrderPlaced, notifyOrderUpdated, notifyOrderDeleted, findOrderSnapshot } from '@/lib/notificationService';
 
@@ -96,8 +96,9 @@ export async function PUT(request: Request) {
     if (who instanceof NextResponse) return who;
 
     const safeUpdates = stripPrivilegedOrderFields(who, updates);
+    const editorMeta = await resolveEditorMetadata(who);
     const before = await findOrderSnapshot(String(targetId));
-    const updated = await updateOrder(targetId, safeUpdates);
+    const updated = await updateOrder(targetId, { ...safeUpdates, ...editorMeta });
     if (!updated) {
       return NextResponse.json({ success: false, error: 'Order not found' }, { status: 404 });
     }

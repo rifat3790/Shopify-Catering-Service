@@ -11,6 +11,7 @@ import DateFilterPills from '@/components/DateFilterPills';
 import DailyDutyScheduleCard from '@/components/DailyDutyScheduleCard';
 import LuxurySelect from '@/components/LuxurySelect';
 import LoadErrorBanner from '@/components/LoadErrorBanner';
+import { EditedByTooltip } from '@/components/OrderCustomerCell';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
@@ -587,6 +588,7 @@ function UserDashboardContent() {
                     key={order._id || order.orderNumber}
                     className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/70 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm"
                   >
+                    <EditedByTooltip order={order}>
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
                         <span className="font-mono font-bold text-xs text-amber-600 dark:text-amber-300">
@@ -616,6 +618,7 @@ function UserDashboardContent() {
                         )}
                       </div>
                     </div>
+                    </EditedByTooltip>
 
                     <div className="flex items-center gap-4 self-end sm:self-center">
                       <div className="text-right">
@@ -662,7 +665,6 @@ function UserDashboardContent() {
             body: JSON.stringify({
               ...data,
               customerName: data.customerName || user?.displayName || user?.name || 'Member',
-              customerAvatar: data.customerAvatar || user?.photoURL || '',
             }),
           });
           const json = await res.json().catch(() => ({}));

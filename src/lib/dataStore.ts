@@ -1443,6 +1443,7 @@ export async function getAllOrders(): Promise<OrderData[]> {
               customerEmail: mail || '',
               _id: d._id.toString(),
               orderDate: d.orderDate?.toISOString?.() || new Date().toISOString(),
+              lastEditedAt: d.lastEditedAt?.toISOString?.() || d.lastEditedAt || undefined,
               createdAt: d.createdAt?.toISOString?.() || new Date().toISOString(),
             } as unknown as OrderData;
           });
@@ -1575,6 +1576,58 @@ function depositedChangeOf(o: Partial<OrderData> | null | undefined): number {
   return Math.max(0, Number(o.changeDue) || 0);
 }
 
+/** Looks up the canonical member profile for an order by email, userId, or case-insensitive name. */
+async function lookupOrderCustomer(
+  emailRaw?: string,
+  userIdRaw?: string,
+  nameRaw?: string,
+  existingDb?: any
+): Promise<UserRecord | undefined> {
+  const custEmail = (emailRaw || '').toLowerCase().trim();
+  const uId = (userIdRaw || '').trim();
+  const custNameRaw = (nameRaw || '').trim();
+  const custName = custNameRaw.toLowerCase();
+
+  let matchedUser = usersCache.find(
+    u => (custEmail && u.email.toLowerCase() === custEmail) ||
+         (uId && u.id === uId) ||
+         (!custEmail && !uId && custName && u.name.toLowerCase() === custName)
+  );
+  if (matchedUser) return matchedUser;
+
+  let db = existingDb;
+  if (db === undefined) {
+    try { db = await connectToDatabase(); } catch { db = null; }
+  }
+
+  if (db && User) {
+    try {
+      const or: any[] = [];
+      if (custEmail) or.push({ email: custEmail });
+      if (uId) { or.push({ uid: uId }); if (/^[0-9a-fA-F]{24}$/.test(uId)) or.push({ _id: uId }); }
+      if (!custEmail && !uId && custNameRaw) or.push({ name: { $regex: new RegExp(`^${escapeRegexStr(custNameRaw)}$`, 'i') } });
+      const uDoc: any = or.length ? await User.findOne({ $or: or }).lean() : null;
+      if (uDoc) {
+        return {
+          id: uDoc.uid || uDoc._id.toString(),
+          name: uDoc.name,
+          email: uDoc.email,
+          avatar: uDoc.avatar,
+          role: uDoc.role,
+          balance: Number(uDoc.balance) || 0,
+          currentDue: Number(uDoc.currentDue) || 0,
+          totalSpent: Number(uDoc.totalSpent) || 0,
+          department: uDoc.department,
+          createdAt: uDoc.createdAt?.toISOString?.() || new Date().toISOString()
+        };
+      }
+    } catch {}
+  }
+
+  const fbMatch = await fbFindUser(custEmail || uId || custNameRaw).catch(() => null);
+  return fbMatch || undefined;
+}
+
 export async function createOrder(data: Partial<OrderData>): Promise<OrderData> {
   const totalBill = Number(data.totalBill) || 0;
   const isWallet = data.paymentMethod === 'Wallet';
@@ -1594,46 +1647,11 @@ export async function createOrder(data: Partial<OrderData>): Promise<OrderData> 
   let custAvatar = data.customerAvatar || '';
   let uId = data.userId || '';
   let custEmail = (data.customerEmail || '').toLowerCase().trim();
-  const custNameRaw = (data.customerName || '').trim();
-  const custName = custNameRaw.toLowerCase();
-
-  // Resolve the customer: email -> userId -> (case-insensitive) name
-  let matchedUser = usersCache.find(
-    u => (custEmail && u.email.toLowerCase() === custEmail) ||
-         (uId && u.id === uId) ||
-         (!custEmail && !uId && custName && u.name.toLowerCase() === custName)
-  );
 
   let db: any = null;
   try { db = await connectToDatabase(); } catch { db = null; }
 
-  if (!matchedUser && db && User) {
-    try {
-      const or: any[] = [];
-      if (custEmail) or.push({ email: custEmail });
-      if (uId) { or.push({ uid: uId }); if (/^[0-9a-fA-F]{24}$/.test(uId)) or.push({ _id: uId }); }
-      if (!custEmail && !uId && custNameRaw) or.push({ name: { $regex: new RegExp(`^${escapeRegexStr(custNameRaw)}$`, 'i') } });
-      const uDoc: any = or.length ? await User.findOne({ $or: or }).lean() : null;
-      if (uDoc) {
-        matchedUser = {
-          id: uDoc.uid || uDoc._id.toString(),
-          name: uDoc.name,
-          email: uDoc.email,
-          avatar: uDoc.avatar,
-          role: uDoc.role,
-          balance: Number(uDoc.balance) || 0,
-          currentDue: Number(uDoc.currentDue) || 0,
-          totalSpent: Number(uDoc.totalSpent) || 0,
-          department: uDoc.department,
-          createdAt: uDoc.createdAt?.toISOString?.() || new Date().toISOString()
-        };
-      }
-    } catch (e) {}
-  }
-
-  if (!matchedUser) {
-    matchedUser = (await fbFindUser(custEmail || uId || custNameRaw).catch(() => null)) || undefined;
-  }
+  const matchedUser = await lookupOrderCustomer(custEmail, uId, data.customerName, db);
 
   if (matchedUser) {
     custAvatar = custAvatar || matchedUser.avatar || '';
@@ -1742,7 +1760,7 @@ export async function createOrder(data: Partial<OrderData>): Promise<OrderData> 
     if (savedToMongo && walletUserQuery && db && User) {
       await User.updateOne(walletUserQuery, { $inc: { totalSpent: totalBill } }).catch(() => {});
     } else {
-      await fbRecalcCustomerTotals(custEmail, uId, custNameRaw).catch(() => {});
+      await fbRecalcCustomerTotals(custEmail, uId, newOrder.customerName).catch(() => {});
     }
     persistentStore.updateUserProfile(matchedUser.email, {
       totalSpent: (matchedUser.totalSpent || 0) + totalBill
@@ -1805,6 +1823,55 @@ function computeOrderUpdateFields(prevOrder: OrderData, updates: Partial<OrderDa
   return { enrichedUpdates, walletDelta };
 }
 
+/**
+ * Ensures an edit never overwrites the order owner's photo/department with an admin editor's profile.
+ * If customer identity wasn't changed, keep prevOrder's avatar/department (upgrading placeholders from the true owner).
+ * If customer identity changed, resolve the new customer's real avatar/department from DB/Firebase.
+ */
+async function preserveOrResolveOrderOwnerFields(
+  prevOrder: OrderData,
+  updates: Partial<OrderData>,
+  enrichedUpdates: Partial<OrderData>,
+  db?: any
+) {
+  const prevEmail = (prevOrder.customerEmail || '').trim().toLowerCase();
+  const prevUid = (prevOrder.userId || '').trim();
+  const prevName = (prevOrder.customerName || '').trim().toLowerCase();
+
+  const nextEmail = updates.customerEmail !== undefined ? updates.customerEmail.trim().toLowerCase() : '';
+  const nextUid = updates.userId !== undefined ? updates.userId.trim() : '';
+  const nextName = updates.customerName !== undefined ? updates.customerName.trim().toLowerCase() : '';
+
+  const customerChanged = Boolean(
+    (nextEmail && nextEmail !== prevEmail) ||
+    (nextUid && nextUid !== prevUid) ||
+    (nextName && nextName !== prevName)
+  );
+
+  if (!customerChanged) {
+    delete enrichedUpdates.customerAvatar;
+    delete enrichedUpdates.customerDepartment;
+    const isPlaceholder = !prevOrder.customerAvatar || prevOrder.customerAvatar.includes('ui-avatars.com');
+    if (isPlaceholder) {
+      const owner = await lookupOrderCustomer(prevEmail, prevUid, prevOrder.customerName, db);
+      if (owner?.avatar) enrichedUpdates.customerAvatar = owner.avatar;
+      if (!prevEmail && owner?.email) enrichedUpdates.customerEmail = owner.email.toLowerCase();
+      if (!prevUid && owner?.id) enrichedUpdates.userId = owner.id;
+    }
+    return;
+  }
+
+  const newOwner = await lookupOrderCustomer(nextEmail, nextUid, updates.customerName, db);
+  if (newOwner) {
+    enrichedUpdates.customerAvatar = newOwner.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(newOwner.name || updates.customerName || 'Customer')}&background=047857&color=fff`;
+    enrichedUpdates.customerEmail = newOwner.email.toLowerCase();
+    enrichedUpdates.userId = newOwner.id;
+    enrichedUpdates.customerDepartment = newOwner.department || enrichedUpdates.customerDepartment || 'Shopify Member';
+  } else if (updates.customerName) {
+    enrichedUpdates.customerAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(updates.customerName)}&background=047857&color=fff`;
+  }
+}
+
 export async function updateOrder(id: string, updates: Partial<OrderData>): Promise<OrderData | null> {
   const isObjectId = /^[0-9a-fA-F]{24}$/.test(id);
   const query = isObjectId ? { _id: id } : { orderNumber: id };
@@ -1818,8 +1885,14 @@ export async function updateOrder(id: string, updates: Partial<OrderData>): Prom
       if (!prevOrder) return null;
 
       const { enrichedUpdates, walletDelta } = computeOrderUpdateFields(prevOrder, updates);
+      await preserveOrResolveOrderOwnerFields(prevOrder, updates, enrichedUpdates, db);
 
-      const doc = await Order.findOneAndUpdate(query, enrichedUpdates, { new: true }).lean();
+      const mongoUpdates: any = { ...enrichedUpdates };
+      if (mongoUpdates.lastEditedAt) {
+        mongoUpdates.lastEditedAt = new Date(mongoUpdates.lastEditedAt);
+      }
+
+      const doc = await Order.findOneAndUpdate(query, mongoUpdates, { new: true }).lean();
       if (!doc) return null;
 
       const walletTarget =
@@ -1834,6 +1907,7 @@ export async function updateOrder(id: string, updates: Partial<OrderData>): Prom
         ...(doc as any),
         _id: (doc as any)._id.toString(),
         orderDate: (doc as any).orderDate?.toISOString?.() || new Date().toISOString(),
+        lastEditedAt: (doc as any).lastEditedAt?.toISOString?.() || (doc as any).lastEditedAt || undefined,
         createdAt: (doc as any).createdAt?.toISOString?.() || new Date().toISOString(),
       } as unknown as OrderData;
 
@@ -1859,6 +1933,7 @@ export async function updateOrder(id: string, updates: Partial<OrderData>): Prom
   if (!fbPrev) return null;
 
   const { enrichedUpdates, walletDelta } = computeOrderUpdateFields(fbPrev, updates);
+  await preserveOrResolveOrderOwnerFields(fbPrev, updates, enrichedUpdates, null);
   const updatedOrder: OrderData = {
     ...fbPrev,
     ...enrichedUpdates,

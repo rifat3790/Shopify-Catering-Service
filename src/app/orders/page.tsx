@@ -9,6 +9,7 @@ import InvoiceModal from '@/components/InvoiceModal';
 import DateFilterPills from '@/components/DateFilterPills';
 import ConfirmModal from '@/components/ConfirmModal';
 import LoadErrorBanner from '@/components/LoadErrorBanner';
+import { OrderCustomerCell } from '@/components/OrderCustomerCell';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
@@ -507,17 +508,13 @@ function OrdersPageContent() {
 
                     {/* Customer Info */}
                     <div className="flex items-center gap-2.5">
-                      <img
-                        src={order.customerAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(order.customerName || 'User')}&background=047857&color=fff`}
-                        alt={order.customerName}
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(order.customerName || 'User')}&background=047857&color=fff`;
-                        }}
-                        className="w-9 h-9 rounded-full object-cover ring-1 ring-emerald-500/40 shrink-0"
-                      />
                       <div className="min-w-0 flex-1">
-                        <p className="font-bold text-slate-900 dark:text-white text-xs truncate">{order.customerName}</p>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400 font-mono truncate">{order.customerDepartment || 'Shopify Team'}</p>
+                        <OrderCustomerCell
+                          order={order}
+                          subtitle={order.customerDepartment || 'Shopify Team'}
+                          avatarSize="md"
+                          truncate
+                        />
                       </div>
                       <div className="flex flex-col items-end">
                         <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
@@ -643,20 +640,10 @@ function OrdersPageContent() {
 
                         {/* Customer Info */}
                         <td className="px-4 py-3.5 whitespace-nowrap">
-                          <div className="flex items-center gap-2.5">
-                            <img
-                              src={order.customerAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(order.customerName || 'User')}&background=047857&color=fff`}
-                              alt={order.customerName}
-                              onError={(e) => {
-                                (e.currentTarget as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(order.customerName || 'User')}&background=047857&color=fff`;
-                              }}
-                              className="w-8 h-8 rounded-full object-cover ring-1 ring-emerald-500/40 shrink-0"
-                            />
-                            <div>
-                              <p className="font-bold text-slate-900 dark:text-white text-xs">{order.customerName}</p>
-                              <p className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">{order.customerDepartment || 'Shopify Team'}</p>
-                            </div>
-                          </div>
+                          <OrderCustomerCell
+                            order={order}
+                            subtitle={order.customerDepartment || 'Shopify Team'}
+                          />
                         </td>
 
                         {/* Items Breakdown */}

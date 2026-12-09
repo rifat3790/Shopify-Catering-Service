@@ -24,6 +24,10 @@ export interface OrderData {
   depositChangeToWallet?: boolean;
   notes?: string;
   orderDate: string;
+  lastEditedByName?: string;
+  lastEditedByEmail?: string;
+  lastEditedByAvatar?: string;
+  lastEditedAt?: string;
   createdAt?: string;
   updatedAt?: string;
 }

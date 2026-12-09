@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { updateOrder, deleteOrder } from '@/lib/dataStore';
-import { authorizeOrderModify, stripPrivilegedOrderFields } from '@/lib/orderAccess';
+import { authorizeOrderModify, stripPrivilegedOrderFields, resolveEditorMetadata } from '@/lib/orderAccess';
 import { connectToDatabase } from '@/lib/mongodb';
 import Order from '@/lib/models/Order';
 import { fbFindOrder } from '@/lib/firebaseDb';
@@ -42,8 +42,9 @@ export async function PUT(
     if (who instanceof NextResponse) return who;
     const body = await request.json();
     const safeUpdates = stripPrivilegedOrderFields(who, body);
+    const editorMeta = await resolveEditorMetadata(who);
     const before = await findOrderSnapshot(id);
-    const updated = await updateOrder(id, safeUpdates);
+    const updated = await updateOrder(id, { ...safeUpdates, ...editorMeta });
     if (!updated) {
       return NextResponse.json({ success: false, error: 'Order not found' }, { status: 404 });
     }

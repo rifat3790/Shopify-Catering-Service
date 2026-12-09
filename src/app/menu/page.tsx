@@ -594,7 +594,6 @@ function MenuPageContent() {
             body: JSON.stringify({
               ...data,
               customerName: data.customerName || user?.displayName || user?.name || 'User',
-              customerAvatar: data.customerAvatar || user?.photoURL || '',
             }),
           });
           const json = await res.json().catch(() => ({}));
