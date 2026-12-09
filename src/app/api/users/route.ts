@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/serverAuth';
-import { getAllUsers, updateUserRole, updateUserStatus, updateUserBalance, updateUserDue, deleteUser } from '@/lib/dataStore';
+import { getAllUsers, getLastUsersSource, updateUserRole, updateUserStatus, updateUserBalance, updateUserDue, deleteUser } from '@/lib/dataStore';
 import { markChanged } from '@/lib/liveSyncServer';
 
 export async function GET(request: Request) {
@@ -11,8 +11,9 @@ export async function GET(request: Request) {
     if (role && role !== 'all') {
       users = users.filter(u => u.role === role);
     }
+    const source = getLastUsersSource();
     return NextResponse.json(
-      { success: true, data: users },
+      { success: true, data: users, source, degraded: source === 'degraded' },
       { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' } }
     );
   } catch (error: any) {

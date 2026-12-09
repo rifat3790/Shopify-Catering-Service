@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
+import { useToast } from '@/context/ToastContext';
 import LuxuryLoader from '@/components/LuxuryLoader';
 import { 
   Database, 
@@ -73,15 +74,60 @@ interface StorageMetricsData {
     totalOrdersCount: number;
     totalActiveUsers: number;
   };
+  failover?: {
+    backupStatus?: {
+      lastBackupAt?: string;
+      isMongoHealthy?: boolean;
+      isFallbackActive?: boolean;
+      firebaseDbState?: string;
+      firebaseDbError?: string | null;
+      statusMessage?: string;
+    };
+    firebaseDb?: {
+      state?: string;
+      lastError?: string | null;
+      lastMirrorAt?: string | null;
+      lastFailoverAt?: string | null;
+      configured?: boolean;
+    };
+  };
 }
 
 export default function StorageMetricsCard() {
   const { language } = useLanguage();
+  const { toast } = useToast();
   const [data, setData] = useState<StorageMetricsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isSyncingFirebase, setIsSyncingFirebase] = useState(false);
+  const [syncSummary, setSyncSummary] = useState<string | null>(null);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string>('');
   const [autoRefresh, setAutoRefresh] = useState(true);
+
+  const handleSyncFirebase = async () => {
+    setIsSyncingFirebase(true);
+    setSyncSummary(null);
+    try {
+      const res = await fetch('/api/admin/firebase-sync', { method: 'POST', cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (json?.success) {
+        const msg = language === 'bn'
+          ? `Firebase Firestore সিঙ্ক সম্পন্ন: ${json.ordersSynced || 0} অর্ডার, ${json.usersSynced || 0} মেম্বার, ${json.dutiesSynced || 0} রোস্টার`
+          : `Synced to Firebase Firestore: ${json.ordersSynced || 0} orders, ${json.usersSynced || 0} members, ${json.dutiesSynced || 0} duties`;
+        setSyncSummary(msg);
+        toast.success(msg, 'Firebase Mirror Synced');
+      } else {
+        const errMsg = json?.health?.error || json?.error || 'Cloud Firestore API is not enabled in Firebase Console yet.';
+        setSyncSummary(errMsg);
+        toast.warning(errMsg, 'Firestore Setup Needed');
+      }
+      await fetchMetrics();
+    } catch (e: any) {
+      toast.error(e?.message || 'Failed to sync Firebase', 'Sync Error');
+    } finally {
+      setIsSyncingFirebase(false);
+    }
+  };
 
   const fetchMetrics = async () => {
     setIsRefreshing(true);
@@ -346,6 +392,34 @@ export default function StorageMetricsCard() {
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                 Authorized & Connected
               </span>
+            </div>
+            <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
+              <span className="text-slate-500 dark:text-slate-400">Firestore Auto-Failover DB:</span>
+              <span className={`font-bold font-mono text-[11px] ${
+                data?.failover?.firebaseDb?.state === 'ready'
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-amber-600 dark:text-amber-400'
+              }`}>
+                {data?.failover?.firebaseDb?.state === 'ready'
+                  ? 'Active & Mirroring'
+                  : data?.failover?.firebaseDb?.state === 'disabled'
+                  ? 'Enable Firestore in Firebase Console'
+                  : 'Standby (Ready on First Sync)'}
+              </span>
+            </div>
+            <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 dark:border-slate-800/80">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[240px]">
+                {syncSummary || data?.failover?.backupStatus?.statusMessage || 'Auto-failover armed'}
+              </span>
+              <button
+                type="button"
+                onClick={handleSyncFirebase}
+                disabled={isSyncingFirebase}
+                className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] flex items-center gap-1.5 transition-all disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3 h-3 ${isSyncingFirebase ? 'animate-spin' : ''}`} />
+                <span>{isSyncingFirebase ? 'Syncing...' : 'Sync MongoDB -> Firebase'}</span>
+              </button>
             </div>
           </div>
         </div>

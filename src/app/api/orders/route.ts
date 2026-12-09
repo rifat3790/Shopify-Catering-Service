@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getAllOrders, createOrder, updateOrder, deleteOrder } from '@/lib/dataStore';
+import { getAllOrders, createOrder, updateOrder, deleteOrder, getLastOrdersSource } from '@/lib/dataStore';
 import { filterOrdersByDate, DateFilterType } from '@/lib/dateFilterUtils';
 import { authorizeOrderCreate, authorizeOrderModify, stripPrivilegedOrderFields } from '@/lib/orderAccess';
 import { markChanged } from '@/lib/liveSyncServer';
@@ -44,8 +44,9 @@ export async function GET(request: Request) {
       orders = filterOrdersByDate(orders, dateFilter);
     }
 
+    const source = getLastOrdersSource();
     return NextResponse.json(
-      { success: true, data: orders },
+      { success: true, data: orders, source, degraded: source === 'degraded' },
       { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' } }
     );
   } catch (error: any) {

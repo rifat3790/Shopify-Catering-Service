@@ -115,8 +115,10 @@ function UserDashboardContent() {
       if (ordResRaw.status === 'fulfilled') {
         ordJson = await ordResRaw.value.json().catch(() => null);
         if (ordResRaw.value.ok && ordJson?.success && Array.isArray(ordJson.data)) {
-          setOrders(ordJson.data);
-          setClientCache('orders_list', ordJson.data);
+          if (!ordJson.degraded) {
+            setOrders(ordJson.data);
+            setClientCache('orders_list', ordJson.data);
+          }
           setLoadError(null);
         } else {
           setLoadError(ordJson?.error || `Failed to load personal orders (${ordResRaw.value.status})`);
@@ -127,7 +129,7 @@ function UserDashboardContent() {
 
       if (uResRaw.status === 'fulfilled' && uResRaw.value.ok) {
         const uRes = await uResRaw.value.json().catch(() => null);
-        if (uRes && uRes.success && Array.isArray(uRes.data)) {
+        if (uRes && uRes.success && Array.isArray(uRes.data) && !uRes.degraded) {
           setElevatedMemberList(uRes.data);
           setClientCache('members_list', uRes.data);
           const me = uRes.data.find((u: UserRecord) =>

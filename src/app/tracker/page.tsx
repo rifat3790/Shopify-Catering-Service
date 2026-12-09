@@ -46,15 +46,17 @@ function TrackerContent() {
       ]);
       const oData = await ordersRes.json().catch(() => null);
       if (ordersRes.ok && oData?.success && Array.isArray(oData.data)) {
-        setOrders(oData.data);
-        setClientCache('orders_list', oData.data);
+        if (!oData.degraded) {
+          setOrders(oData.data);
+          setClientCache('orders_list', oData.data);
+        }
         setLoadError(null);
       } else {
         setLoadError(oData?.error || `Failed to load tracker orders (${ordersRes.status})`);
       }
       if (usersRes.ok) {
         const uData = await usersRes.json().catch(() => null);
-        if (uData?.success && Array.isArray(uData.data)) {
+        if (uData?.success && Array.isArray(uData.data) && !uData.degraded) {
           const sum = uData.data.reduce((acc: number, curr: any) => acc + (Number(curr.balance) || 0), 0);
           setTotalBalance(sum);
           setClientCache('total_balance', sum);

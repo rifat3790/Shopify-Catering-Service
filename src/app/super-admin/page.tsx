@@ -160,8 +160,10 @@ function SuperAdminDashboardContent() {
 
       const json = await uRes.json().catch(() => null);
       if (uRes.ok && json?.success && Array.isArray(json.data)) {
-        setUsers(json.data);
-        setClientCache('members_list', json.data);
+        if (!json.degraded) {
+          setUsers(json.data);
+          setClientCache('members_list', json.data);
+        }
         setLoadError(null);
       } else {
         setLoadError(json?.error || `Failed to load users (${uRes.status})`);

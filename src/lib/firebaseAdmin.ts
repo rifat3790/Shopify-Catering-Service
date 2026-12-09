@@ -37,6 +37,27 @@ if (!hasDefaultApp() && privateKey) {
 export const adminAuth = hasDefaultApp() ? admin.auth() : null;
 export const adminStorage = hasDefaultApp() ? admin.storage() : null;
 
+let _firestoreInstance: admin.firestore.Firestore | null = null;
+export function getAdminFirestore(): admin.firestore.Firestore | null {
+  if (_firestoreInstance) return _firestoreInstance;
+  if (!hasDefaultApp()) return null;
+  try {
+    const db = admin.firestore();
+    try {
+      db.settings({ ignoreUndefinedProperties: true });
+    } catch {
+      // settings() may already have been called in this module instance
+    }
+    _firestoreInstance = db;
+    return db;
+  } catch (err) {
+    console.warn('Firestore init skipped:', err);
+    return null;
+  }
+}
+
+export const adminFirestore = getAdminFirestore();
+
 export async function getFirebaseUsersList(): Promise<Array<{
   uid: string;
   email: string;

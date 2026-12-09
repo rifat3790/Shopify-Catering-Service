@@ -81,8 +81,10 @@ function MembersPageContent() {
       const res = await fetch(`/api/users?t=${Date.now()}`, { cache: 'no-store' });
       const json = await res.json().catch(() => null);
       if (res.ok && json?.success && Array.isArray(json.data)) {
-        setMembers(json.data);
-        setClientCache('members_list', json.data);
+        if (!json.degraded) {
+          setMembers(json.data);
+          setClientCache('members_list', json.data);
+        }
         setLoadError(null);
       } else {
         setLoadError(json?.error || `Failed to load team directory (${res.status})`);

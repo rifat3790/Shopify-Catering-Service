@@ -4,6 +4,7 @@ import { persistentStore } from '@/lib/persistentStore';
 import { SUPER_ADMIN_EMAIL, RoutePermissions, DEFAULT_ROUTE_PERMISSIONS } from '@/lib/types';
 import { connectToDatabase } from '@/lib/mongodb';
 import Setting from '@/lib/models/Setting';
+import { fbGetSetting, fbSetSetting } from '@/lib/firebaseDb';
 import { markChanged } from '@/lib/liveSyncServer';
 
 export async function GET() {
@@ -13,8 +14,9 @@ export async function GET() {
       const doc = await Setting.findOne({ key: 'route_permissions' }).lean();
       if (doc && doc.value) {
         persistentStore.setRoutePermissions(doc.value);
+        fbSetSetting('route_permissions', doc.value).catch(() => {});
         return NextResponse.json(
-          { success: true, data: doc.value },
+          { success: true, data: doc.value, source: 'mongodb' },
           { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' } }
         );
       }
@@ -23,14 +25,20 @@ export async function GET() {
     console.warn('MongoDB route_permissions fetch fallback:', e);
   }
 
+  const fbPerms = await fbGetSetting<RoutePermissions>('route_permissions').catch(() => null);
+  if (fbPerms) {
+    persistentStore.setRoutePermissions(fbPerms);
+    return NextResponse.json(
+      { success: true, data: fbPerms, source: 'firebase' },
+      { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' } }
+    );
+  }
+
   try {
     const perms = persistentStore.getRoutePermissions();
-    return NextResponse.json({ success: true, data: perms });
+    return NextResponse.json({ success: true, data: perms, source: 'cache' });
   } catch (error: any) {
-    return NextResponse.json(
-      { success: false, data: DEFAULT_ROUTE_PERMISSIONS, error: error.message },
-      { status: 500 }
-    );
+    return NextResponse.json({ success: true, data: DEFAULT_ROUTE_PERMISSIONS, source: 'default' });
   }
 }
 
@@ -71,6 +79,8 @@ export async function POST(request: Request) {
     } catch (e) {
       console.warn('MongoDB route_permissions save error:', e);
     }
+
+    await fbSetSetting('route_permissions', permissions).catch(() => {});
 
     await markChanged('permissions');
     return NextResponse.json({ success: true, data: updated, message: 'Permissions updated successfully' });

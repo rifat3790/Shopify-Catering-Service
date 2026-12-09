@@ -1,6 +1,7 @@
 import webpush from 'web-push';
 import { connectToDatabase } from './mongodb';
 import PushSubscription from './models/PushSubscription';
+import { FB_COLLECTIONS, fbDeleteDoc, fbGetPushSubscriptions, fbUpsertDoc, safeDocId } from './firebaseDb';
 
 /**
  * Web Push: notifications that appear as system notifications (outside the browser tab),
@@ -57,17 +58,28 @@ export async function sendPush(target: Target, payload: PushPayload): Promise<nu
   if (!ensureConfigured()) return 0;
   try {
     const conn = await connectToDatabase();
-    if (!conn || !PushSubscription) return 0;
+    let subs: any[] = [];
+    let fromMongo = false;
 
     const only = (target.emails || []).map(norm).filter(Boolean);
     const exclude = (target.excludeEmails || []).map(norm).filter(Boolean);
     if (target.emails && only.length === 0) return 0;
 
-    const query: Record<string, unknown> = {};
-    if (only.length) query.email = { $in: only };
-    if (exclude.length) query.email = { ...(query.email as object), $nin: exclude };
-
-    const subs: any[] = await PushSubscription.find(query).lean();
+    if (conn && PushSubscription) {
+      const query: Record<string, unknown> = {};
+      if (only.length) query.email = { $in: only };
+      if (exclude.length) query.email = { ...(query.email as object), $nin: exclude };
+      subs = await PushSubscription.find(query).lean();
+      fromMongo = true;
+    } else {
+      const allFbSubs = (await fbGetPushSubscriptions().catch(() => null)) || [];
+      subs = allFbSubs.filter((s: any) => {
+        const em = norm(s.email);
+        if (only.length && !only.includes(em)) return false;
+        if (exclude.length && exclude.includes(em)) return false;
+        return true;
+      });
+    }
     if (subs.length === 0) return 0;
 
     const body = JSON.stringify({
@@ -99,8 +111,13 @@ export async function sendPush(target: Target, payload: PushPayload): Promise<nu
       })
     );
 
-    if (gone.length) await PushSubscription.deleteMany({ endpoint: { $in: gone } }).catch(() => {});
-    if (delivered.length) {
+    if (gone.length) {
+      if (fromMongo && PushSubscription) {
+        await PushSubscription.deleteMany({ endpoint: { $in: gone } }).catch(() => {});
+      }
+      gone.forEach((ep) => fbDeleteDoc(FB_COLLECTIONS.pushSubscriptions, safeDocId(ep)).catch(() => {}));
+    }
+    if (delivered.length && fromMongo && PushSubscription) {
       await PushSubscription.updateMany(
         { endpoint: { $in: delivered } },
         { $set: { lastSuccessAt: new Date() } }
@@ -122,19 +139,31 @@ export async function saveSubscription(
   const p256dh = String(sub?.keys?.p256dh || '');
   const auth = String(sub?.keys?.auth || '');
   if (!/^https:\/\//.test(endpoint) || !p256dh || !auth || endpoint.length > 1000) return false;
-  const conn = await connectToDatabase();
-  if (!conn || !PushSubscription) return false;
-  // One row per device; if someone else signs in on the same browser, the device moves to them
-  await PushSubscription.updateOne(
-    { endpoint },
-    { $set: { endpoint, keys: { p256dh, auth }, email: norm(email), userAgent: String(userAgent || '').slice(0, 300) } },
-    { upsert: true }
-  );
-  return true;
+  const subRecord = {
+    endpoint,
+    keys: { p256dh, auth },
+    email: norm(email),
+    userAgent: String(userAgent || '').slice(0, 300),
+  };
+  let saved = false;
+  try {
+    const conn = await connectToDatabase();
+    if (conn && PushSubscription) {
+      // One row per device; if someone else signs in on the same browser, the device moves to them
+      await PushSubscription.updateOne({ endpoint }, { $set: subRecord }, { upsert: true });
+      saved = true;
+    }
+  } catch {}
+  const fbOk = await fbUpsertDoc(FB_COLLECTIONS.pushSubscriptions, safeDocId(endpoint), subRecord).catch(() => false);
+  return saved || fbOk;
 }
 
 export async function removeSubscription(endpoint: string, email: string): Promise<void> {
-  const conn = await connectToDatabase();
-  if (!conn || !PushSubscription) return;
-  await PushSubscription.deleteOne({ endpoint: String(endpoint || ''), email: norm(email) });
+  try {
+    const conn = await connectToDatabase();
+    if (conn && PushSubscription) {
+      await PushSubscription.deleteOne({ endpoint: String(endpoint || ''), email: norm(email) });
+    }
+  } catch {}
+  await fbDeleteDoc(FB_COLLECTIONS.pushSubscriptions, safeDocId(String(endpoint || ''))).catch(() => {});
 }

@@ -1,5 +1,12 @@
 import { connectToDatabase } from './mongodb';
 import Notification, { NotificationType } from './models/Notification';
+import {
+  FB_COLLECTIONS,
+  fbClearNotifications,
+  fbFindOrder,
+  fbGetNotifications,
+  fbUpsertDoc,
+} from './firebaseDb';
 import { markChanged } from './liveSyncServer';
 import { OrderData } from './types';
 import { sendPush } from './pushService';
@@ -99,6 +106,7 @@ export async function createNotification(input: NewNotification): Promise<Notifi
     memNotifications.unshift(saved);
     memNotifications.splice(200);
   }
+  fbUpsertDoc(FB_COLLECTIONS.notifications, saved.id, saved).catch(() => {});
   await markChanged('notifications');
   await pushNotificationToDevices(saved).catch((e) => console.warn('Push for notification failed:', e));
   return saved;
@@ -154,10 +162,11 @@ export async function listNotifications(limit = 50): Promise<NotificationData[]>
     }
     throw new Error('Database is temporarily unreachable');
   } catch (err) {
-    console.warn('listNotifications failed:', err);
-    // Only fall back to memory when it holds something; an empty list would wipe the bell
+    console.warn('listNotifications Mongo failed, trying Firebase fallback:', err);
+    const fbList = await fbGetNotifications(safeLimit).catch(() => null);
+    if (fbList) return fbList;
     if (memNotifications.length > 0) return memNotifications.slice(0, safeLimit);
-    throw err;
+    return [];
   }
 }
 
@@ -168,6 +177,7 @@ export async function clearNotifications(): Promise<void> {
   } catch (err) {
     console.warn('clearNotifications failed:', err);
   }
+  fbClearNotifications().catch(() => {});
   memNotifications.splice(0);
   await markChanged('notifications');
 }
@@ -206,15 +216,18 @@ export async function notifyOrderPlaced(order: Partial<OrderData> | null | undef
 export async function findOrderSnapshot(id: string): Promise<Partial<OrderData> | null> {
   try {
     const conn = await connectToDatabase();
-    if (!conn) return null;
-    const Order = (await import('./models/Order')).default;
-    if (!Order) return null;
-    const isObjectId = /^[0-9a-fA-F]{24}$/.test(id);
-    const doc: any = await Order.findOne(isObjectId ? { _id: id } : { orderNumber: id }).lean();
-    return doc || null;
+    if (conn) {
+      const Order = (await import('./models/Order')).default;
+      if (Order) {
+        const isObjectId = /^[0-9a-fA-F]{24}$/.test(id);
+        const doc: any = await Order.findOne(isObjectId ? { _id: id } : { orderNumber: id }).lean();
+        if (doc) return doc;
+      }
+    }
   } catch {
-    return null;
+    // fallback to Firestore
   }
+  return await fbFindOrder(id).catch(() => null);
 }
 
 const cleanItemName = (name: string) => String(name || '').split('(')[0].trim();

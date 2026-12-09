@@ -1,5 +1,6 @@
 import { connectToDatabase } from './mongodb';
 import Setting from './models/Setting';
+import { fbGetSetting, fbSetSetting } from './firebaseDb';
 
 export interface OrderControlData {
   ordersEnabled: boolean;
@@ -83,13 +84,22 @@ export function evaluateOrderAllowed(settings: OrderControlData) {
 
 export async function getOrderControl(): Promise<OrderControlData> {
   try {
-    await connectToDatabase();
-    if (Setting) {
+    const db = await connectToDatabase();
+    if (db && Setting) {
       const doc: any = await Setting.findOne({ key: 'order_control' }).lean();
-      if (doc && doc.value) return { ...DEFAULT_ORDER_CONTROL, ...doc.value };
+      if (doc && doc.value) {
+        const merged = { ...DEFAULT_ORDER_CONTROL, ...doc.value };
+        fbSetSetting('order_control', merged).catch(() => {});
+        return merged;
+      }
     }
   } catch {
-    // fall back to defaults
+    // fall through to Firebase fallback
+  }
+
+  const fbDoc = await fbGetSetting<OrderControlData>('order_control').catch(() => null);
+  if (fbDoc) {
+    return { ...DEFAULT_ORDER_CONTROL, ...fbDoc };
   }
   return DEFAULT_ORDER_CONTROL;
 }

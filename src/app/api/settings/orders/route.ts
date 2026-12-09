@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/serverAuth';
 import { connectToDatabase } from '@/lib/mongodb';
 import Setting from '@/lib/models/Setting';
+import { fbGetSetting, fbSetSetting } from '@/lib/firebaseDb';
 import { sendOrderClosedAndTableReport, getBangladeshTimeInfo } from '@/lib/telegramService';
 import { OrderControlData, DEFAULT_ORDER_CONTROL, evaluateOrderAllowed } from '@/lib/orderControl';
 import { markChanged } from '@/lib/liveSyncServer';
@@ -11,13 +12,24 @@ const DEFAULT_SETTINGS = DEFAULT_ORDER_CONTROL;
 
 export async function GET() {
   try {
-    await connectToDatabase();
+    const db = await connectToDatabase();
     let currentSettings = DEFAULT_SETTINGS;
+    let source = 'default';
 
-    if (Setting) {
+    if (db && Setting) {
       const doc = await Setting.findOne({ key: 'order_control' }).lean();
       if (doc && doc.value) {
         currentSettings = { ...DEFAULT_SETTINGS, ...doc.value };
+        source = 'mongodb';
+        fbSetSetting('order_control', currentSettings).catch(() => {});
+      }
+    }
+
+    if (source === 'default') {
+      const fbDoc = await fbGetSetting<OrderControlData>('order_control').catch(() => null);
+      if (fbDoc) {
+        currentSettings = { ...DEFAULT_SETTINGS, ...fbDoc };
+        source = 'firebase';
       }
     }
 
@@ -65,8 +77,6 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { ordersEnabled, dailyCutoffTime, cutoffEnabled, noticeMessageBn, noticeMessageEn } = body;
 
-    await connectToDatabase();
-
     const newSettings: OrderControlData = {
       ordersEnabled: ordersEnabled !== undefined ? Boolean(ordersEnabled) : true,
       dailyCutoffTime: dailyCutoffTime || '09:20',
@@ -85,36 +95,47 @@ export async function POST(request: Request) {
       newSettings.noticeMessageEn = `Catering orders must be placed by ${displayTime} daily.`;
     }
 
-    if (Setting) {
+    let prevSettings: OrderControlData = DEFAULT_SETTINGS;
+    const db = await connectToDatabase();
+
+    if (db && Setting) {
       const prevDoc = await Setting.findOne({ key: 'order_control' }).lean();
-      const prevSettings: OrderControlData = (prevDoc as any)?.value
-        ? { ...DEFAULT_SETTINGS, ...(prevDoc as any).value }
-        : DEFAULT_SETTINGS;
-      const wasAllowed = evaluateOrderAllowed(prevSettings).allowed;
-      const isNowAllowed = newEval.allowed;
+      if ((prevDoc as any)?.value) {
+        prevSettings = { ...DEFAULT_SETTINGS, ...(prevDoc as any).value };
+      }
 
       await Setting.findOneAndUpdate(
         { key: 'order_control' },
         { value: newSettings },
         { upsert: true, new: true }
       );
+    } else {
+      const fbPrev = await fbGetSetting<OrderControlData>('order_control').catch(() => null);
+      if (fbPrev) prevSettings = { ...DEFAULT_SETTINGS, ...fbPrev };
+    }
 
-      // Tell everyone when an admin opens or closes ordering
-      if (wasAllowed !== isNowAllowed) {
-        await createNotification({
-          type: isNowAllowed ? 'orders_open' : 'orders_closed',
-          title: isNowAllowed ? 'Ordering is open' : 'Ordering is closed',
-          message: isNowAllowed
-            ? `Orders are open now — place yours before ${displayTime}.`
-            : 'Ordering has been closed for today.',
-          link: '/orders',
-        });
-      }
+    await fbSetSetting('order_control', newSettings).catch(() => {});
 
-      const { todayStr } = getBangladeshTimeInfo();
+    const wasAllowed = evaluateOrderAllowed(prevSettings).allowed;
+    const isNowAllowed = newEval.allowed;
 
-      // If orders JUST CLOSED (either manually disabled OR dailyCutoffTime changed so it's now past cutoff!),
-      // IMMEDIATELY await sending Telegram Closed notification + today's full Order Table PNG!
+    // Tell everyone when an admin opens or closes ordering
+    if (wasAllowed !== isNowAllowed) {
+      await createNotification({
+        type: isNowAllowed ? 'orders_open' : 'orders_closed',
+        title: isNowAllowed ? 'Ordering is open' : 'Ordering is closed',
+        message: isNowAllowed
+          ? `Orders are open now — place yours before ${displayTime}.`
+          : 'Ordering has been closed for today.',
+        link: '/orders',
+      });
+    }
+
+    const { todayStr } = getBangladeshTimeInfo();
+
+    // If orders JUST CLOSED (either manually disabled OR dailyCutoffTime changed so it's now past cutoff!),
+    // IMMEDIATELY await sending Telegram Closed notification + today's full Order Table PNG!
+    if (db && Setting) {
       if (wasAllowed && !isNowAllowed) {
         // Atomic claim so a concurrent scheduler run cannot send the same report twice
         const claimed = await Setting.findOneAndUpdate(

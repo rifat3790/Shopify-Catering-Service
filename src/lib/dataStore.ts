@@ -28,6 +28,47 @@ import {
   initialUsers 
 } from './types';
 import { markChanged } from './liveSyncServer';
+import {
+  FB_COLLECTIONS,
+  fbBatchUpsert,
+  fbDeleteDoc,
+  fbFindOrder,
+  fbFindUser,
+  fbGetActiveResetRequests,
+  fbGetAllDailyDuties,
+  fbGetAllMenuItems,
+  fbGetAllOrders,
+  fbGetAllUsers,
+  fbGetAuditLogs,
+  fbGetChatGroups,
+  fbGetChatMessages,
+  fbGetCollection,
+  fbGetSetting,
+  fbMirrorOrder,
+  fbMirrorUser,
+  fbRecalcCustomerTotals,
+  fbRemoveOrder,
+  fbSaveFallbackOrder,
+  fbSaveFallbackUser,
+  fbSetSetting,
+  fbUpdateUserBalance,
+  fbUpdateUserDue,
+  fbDeleteUser,
+  fbUpsertDoc,
+  mirrorDutiesSnapshot,
+  mirrorMenuSnapshot,
+  mirrorOrdersSnapshot,
+  mirrorUsersSnapshot,
+  resetFirebaseDbCircuitBreaker,
+} from './firebaseDb';
+
+export type DataSourceType = 'mongodb' | 'firebase' | 'cache' | 'degraded';
+let _lastOrdersSource: DataSourceType = 'mongodb';
+let _lastUsersSource: DataSourceType = 'mongodb';
+let _lastMenuSource: DataSourceType = 'mongodb';
+export const getLastOrdersSource = (): DataSourceType => _lastOrdersSource;
+export const getLastUsersSource = (): DataSourceType => _lastUsersSource;
+export const getLastMenuSource = (): DataSourceType => _lastMenuSource;
 
 export { 
   type OrderData, 
@@ -207,11 +248,81 @@ export async function getAllUsers(): Promise<UserRecord[]> {
       }
     }
   } catch (err: any) {
-    // Do NOT build a substitute list (it showed everyone with ৳0 balance and the wrong role).
-    // Failing keeps the members/balances the page already shows; the next refresh succeeds.
-    console.warn('MongoDB getAllUsers failed:', err?.message || err);
-    if (cachedUsersResult) return cachedUsersResult; // last real list from the database (this instance)
-    throw err instanceof Error ? err : new DatabaseUnavailableError();
+    cloudBackupService.setMongoHealthy(false, err?.message);
+    console.warn('MongoDB getAllUsers failed, switching to Firebase fallback:', err?.message || err);
+
+    const fbDbUsers = await fbGetAllUsers().catch(() => null);
+    if (fbDbUsers && fbDbUsers.length > 0) {
+      const merged = [...fbDbUsers];
+      const existingEmails = new Set(merged.map((m) => m.email.toLowerCase().trim()));
+      for (const fb of fbUsers) {
+        if (!fb.email) continue;
+        const emailClean = fb.email.toLowerCase().trim();
+        if (!existingEmails.has(emailClean)) {
+          const isSuper = emailClean === SUPER_ADMIN_EMAIL.toLowerCase();
+          merged.push({
+            id: fb.uid,
+            name: fb.displayName || emailClean.split('@')[0],
+            email: fb.email,
+            role: (isSuper ? 'super_admin' : fb.role === 'admin' ? 'admin' : 'user') as UserRole,
+            status: 'approved',
+            balance: 0,
+            currentDue: 0,
+            totalSpent: 0,
+            department: isSuper ? 'Executive Management' : 'Shopify Member',
+            avatar: fb.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(fb.displayName || 'Member')}&background=047857&color=fff`,
+            phone: '',
+            lastSeen: new Date().toISOString(),
+            isOnline: false,
+            blockedUsers: [],
+            createdAt: fb.createdAt || new Date().toISOString(),
+          });
+        }
+      }
+      const finalizedFb = merged.map((u) => applyUserOverridesAndUsername(u));
+      usersCache = finalizedFb;
+      cachedUsersResult = finalizedFb;
+      lastUsersFetch = now;
+      _lastUsersSource = 'firebase';
+      return finalizedFb;
+    }
+
+    if (cachedUsersResult && cachedUsersResult.length > 0) {
+      _lastUsersSource = 'cache';
+      return cachedUsersResult;
+    }
+
+    if (fbUsers.length > 0) {
+      const fromAuth: UserRecord[] = fbUsers
+        .filter((fb) => !!fb.email)
+        .map((fb) => {
+          const emailClean = fb.email.toLowerCase().trim();
+          const cached = usersCache.find((u) => u.email.toLowerCase() === emailClean);
+          const isSuper = emailClean === SUPER_ADMIN_EMAIL.toLowerCase();
+          return applyUserOverridesAndUsername({
+            id: fb.uid,
+            name: cached?.name || fb.displayName || emailClean.split('@')[0],
+            email: fb.email,
+            role: (isSuper ? 'super_admin' : (cached?.role || (fb.role === 'admin' ? 'admin' : 'user'))) as UserRole,
+            status: (isSuper ? 'approved' : (cached?.status || 'approved')) as any,
+            balance: cached?.balance ?? 0,
+            currentDue: cached?.currentDue ?? 0,
+            totalSpent: cached?.totalSpent ?? 0,
+            department: cached?.department || (isSuper ? 'Executive Management' : 'Shopify Member'),
+            avatar: cached?.avatar || fb.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(fb.displayName || 'Member')}&background=047857&color=fff`,
+            phone: cached?.phone || '',
+            lastSeen: new Date().toISOString(),
+            isOnline: false,
+            blockedUsers: [],
+            createdAt: fb.createdAt || new Date().toISOString(),
+          });
+        });
+      _lastUsersSource = 'firebase';
+      return fromAuth;
+    }
+
+    _lastUsersSource = 'degraded';
+    return [];
   }
 
   // Pre-calculate real totalSpent and real currentDue strictly from MongoDB orders
@@ -324,6 +435,9 @@ export async function getAllUsers(): Promise<UserRecord[]> {
     usersCache = finalized;
     cachedUsersResult = finalized;
     lastUsersFetch = now;
+    _lastUsersSource = 'mongodb';
+    cloudBackupService.setMongoHealthy(true);
+    mirrorUsersSnapshot(finalized).catch(() => {});
     return finalized;
   }
 
@@ -484,7 +598,20 @@ export async function updateUserProfile(
     usersCache = usersCache.map(u => 
       (u.id === freshRecord.id || u.email.toLowerCase() === freshRecord.email.toLowerCase()) ? freshRecord : u
     );
-    return applyUserOverridesAndUsername(freshRecord);
+    const finalizedProfile = applyUserOverridesAndUsername(freshRecord);
+    fbMirrorUser(finalizedProfile).catch(() => {});
+    return finalizedProfile;
+  }
+
+  // MongoDB unavailable: persist into Firebase Firestore + cache
+  const fbTarget = await fbFindUser(cleanEmail || userIdOrEmail).catch(() => null);
+  if (fbTarget) {
+    const updatedFb: UserRecord = applyUserOverridesAndUsername({ ...fbTarget, ...updates });
+    await fbSaveFallbackUser(updatedFb, true).catch(() => {});
+    usersCache = usersCache.map(u =>
+      (u.id === updatedFb.id || u.email.toLowerCase() === updatedFb.email.toLowerCase()) ? updatedFb : u
+    );
+    return updatedFb;
   }
 
   const all = await getAllUsers();
@@ -614,24 +741,43 @@ export async function syncUser(userData: {
         usersCache = [finalized, ...usersCache];
       }
 
+      fbMirrorUser(finalized).catch(() => {});
       return finalized;
     }
   } catch (err) {
-    console.error("MongoDB user sync failed, fallback to memory:", err);
+    console.error("MongoDB user sync failed, switching to Firebase fallback:", err);
   }
 
-  // Memory fallback
+  // Firebase Firestore fallback
+  const fbExisting = await fbFindUser(emailClean).catch(() => null);
+  if (fbExisting) {
+    const mergedFb = applyUserOverridesAndUsername({
+      ...fbExisting,
+      role: (isSuper ? 'super_admin' : fbExisting.role) as UserRole,
+      status: (isSuper ? 'approved' : (fbExisting.status || 'approved')) as any,
+      avatar: fbExisting.avatar || userData.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(fbExisting.name || 'User')}&background=047857&color=fff`,
+    });
+    const idx = usersCache.findIndex(u => u.email.toLowerCase() === emailClean);
+    if (idx !== -1) usersCache[idx] = mergedFb;
+    else usersCache = [mergedFb, ...usersCache];
+    return mergedFb;
+  }
+
+  // Memory + Firestore creation fallback
   const existing = usersCache.find(u => u.email.toLowerCase() === emailClean);
   if (existing) {
     if (isSuper) existing.role = 'super_admin';
-    return applyUserOverridesAndUsername(existing);
+    const finalized = applyUserOverridesAndUsername(existing);
+    await fbSaveFallbackUser(finalized, true).catch(() => {});
+    return finalized;
   }
 
   const newRec: UserRecord = applyUserOverridesAndUsername({
-    id: `usr-${Date.now()}`,
+    id: userData.uid || `usr-${Date.now()}`,
     name: userData.name || emailClean.split('@')[0],
     email: emailClean,
     role: isSuper ? 'super_admin' : 'user',
+    status: isSuper ? 'approved' : 'pending',
     balance: 0,
     currentDue: 0,
     totalSpent: 0,
@@ -640,6 +786,7 @@ export async function syncUser(userData: {
     phone: '',
     createdAt: new Date().toISOString()
   });
+  await fbSaveFallbackUser(newRec, true).catch(() => {});
   usersCache = [newRec, ...usersCache];
   return newRec;
 }
@@ -682,6 +829,7 @@ export async function createUser(data: Partial<UserRecord>): Promise<UserRecord>
     console.warn("MongoDB create user failed, using cache:", err);
   }
 
+  fbSaveFallbackUser(newUser, true).catch(() => {});
   usersCache = [newUser, ...usersCache];
   return newUser;
 }
@@ -760,11 +908,21 @@ export async function updateUserRole(
           createdAt: doc.createdAt?.toISOString?.() || new Date().toISOString()
         };
         usersCache = usersCache.map(u => (u.id === updated.id || u.email.toLowerCase() === doc.email.toLowerCase()) ? updated : u);
+        fbMirrorUser(updated).catch(() => {});
         return updated;
       }
     }
   } catch (err) {
-    console.warn("MongoDB update role failed, using cache:", err);
+    console.warn("MongoDB update role failed, using Firebase fallback:", err);
+  }
+
+  const fbUserDoc = await fbFindUser(cleanEmail || idOrEmail).catch(() => null);
+  if (fbUserDoc) {
+    const nextUser = applyUserOverridesAndUsername({ ...fbUserDoc, role: newRole });
+    await fbSaveFallbackUser(nextUser, true).catch(() => {});
+    persistentStore.updateUserProfile(nextUser.email, { role: newRole });
+    usersCache = usersCache.map(u => (u.id === nextUser.id || u.email.toLowerCase() === nextUser.email.toLowerCase()) ? nextUser : u);
+    return nextUser;
   }
 
   const idx = usersCache.findIndex(u => 
@@ -776,6 +934,7 @@ export async function updateUserRole(
   if (idx !== -1) {
     usersCache[idx].role = newRole;
     persistentStore.updateUserProfile(usersCache[idx].email, { role: newRole });
+    fbSaveFallbackUser(usersCache[idx], true).catch(() => {});
     return usersCache[idx];
   }
   return null;
@@ -842,17 +1001,28 @@ export async function updateUserStatus(
         if (idx !== -1) {
           usersCache[idx] = { ...usersCache[idx], status: newStatus };
         }
-        return applyUserOverridesAndUsername(updated);
+        const finalizedSt = applyUserOverridesAndUsername(updated);
+        fbMirrorUser(finalizedSt).catch(() => {});
+        return finalizedSt;
       }
     }
   } catch (e) {
     console.warn('updateUserStatus error:', e);
   }
 
+  const fbUserSt = await fbFindUser(cleanEmail || idOrEmail).catch(() => null);
+  if (fbUserSt) {
+    const nextSt = applyUserOverridesAndUsername({ ...fbUserSt, status: newStatus });
+    await fbSaveFallbackUser(nextSt, true).catch(() => {});
+    persistentStore.updateUserProfile(nextSt.email, { status: newStatus } as any);
+    return nextSt;
+  }
+
   const idx = usersCache.findIndex(u => u.id === idOrEmail || u.email.toLowerCase() === cleanEmail || u.email.toLowerCase() === search);
   if (idx !== -1) {
     usersCache[idx].status = newStatus;
     persistentStore.updateUserProfile(usersCache[idx].email, { status: newStatus } as any);
+    fbSaveFallbackUser(usersCache[idx], true).catch(() => {});
     return usersCache[idx];
   }
 
@@ -959,7 +1129,8 @@ export async function deleteUser(idOrEmail: string, fallbackEmail?: string): Pro
       (targetEmail ? (fb.email || '').toLowerCase() !== targetEmail : true)
   );
 
-  // 3. Purge from persistentStore
+  // 3. Purge from persistentStore & Firebase Firestore fallback
+  fbDeleteUser(targetEmail || search).catch(() => {});
   persistentStore.deleteUser(search);
   if (targetEmail) persistentStore.deleteUser(targetEmail);
   if (cleanFallback) persistentStore.deleteUser(cleanFallback);
@@ -1112,7 +1283,17 @@ export async function updateUserBalance(
     }
   } catch (err: any) {
     cloudBackupService.setMongoHealthy(false, err?.message);
-    console.warn("MongoDB update balance failed, using resilient backup cache:", err);
+    console.warn("MongoDB update balance failed, using Firebase fallback:", err);
+  }
+
+  const fbUpdatedBal = await fbUpdateUserBalance(idOrEmail, amt, action).catch(() => null);
+  if (fbUpdatedBal) {
+    persistentStore.updateUserProfile(fbUpdatedBal.email, { balance: fbUpdatedBal.balance });
+    const finalizedBal = applyUserOverridesAndUsername(fbUpdatedBal);
+    const existingIdx = usersCache.findIndex(u => u.email.toLowerCase() === finalizedBal.email.toLowerCase());
+    if (existingIdx !== -1) usersCache[existingIdx] = finalizedBal;
+    else usersCache.push(finalizedBal);
+    return finalizedBal;
   }
 
   const idx = usersCache.findIndex(u => u.id === idOrEmail || u.email.toLowerCase() === search || u.name.toLowerCase() === search);
@@ -1195,7 +1376,13 @@ export async function updateUserDue(
     }
   } catch (err: any) {
     cloudBackupService.setMongoHealthy(false, err?.message);
-    console.warn("MongoDB update due failed, using resilient backup cache:", err);
+    console.warn("MongoDB update due failed, using Firebase fallback:", err);
+  }
+
+  const fbUpdatedDue = await fbUpdateUserDue(idOrEmail, amt, action).catch(() => null);
+  if (fbUpdatedDue) {
+    persistentStore.updateUserProfile(fbUpdatedDue.email, { currentDue: fbUpdatedDue.currentDue });
+    return applyUserOverridesAndUsername(fbUpdatedDue);
   }
 
   const idx = usersCache.findIndex(u => u.id === idOrEmail || u.email.toLowerCase() === search || u.name.toLowerCase() === search);
@@ -1225,59 +1412,83 @@ export async function getAllOrders(): Promise<OrderData[]> {
     return cachedOrdersResult;
   }
 
-  const db = await connectToDatabase();
-  if (!db) {
-    throw new DatabaseUnavailableError();
-  }
-
   let lastErr: any = null;
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    try {
-      if (Order) {
-        const docs = await Order.find().sort({ createdAt: -1 }).lean();
-        const mapped = docs.map((d: any) => {
-          let avatar = d.customerAvatar;
-          let mail = d.customerEmail;
-          if ((!avatar || !mail) && d.customerName) {
-            const u = usersCache.find(usr => 
-              (d.customerEmail && usr.email.toLowerCase() === d.customerEmail.toLowerCase()) ||
-              usr.name.toLowerCase() === d.customerName.toLowerCase()
-            );
-            if (u) {
-              if (!avatar) avatar = u.avatar;
-              if (!mail) mail = u.email;
+  try {
+    const db = await connectToDatabase();
+    if (!db) throw new DatabaseUnavailableError();
+
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        if (Order) {
+          const docs = await Order.find().sort({ createdAt: -1 }).lean();
+          const mapped = docs.map((d: any) => {
+            let avatar = d.customerAvatar;
+            let mail = d.customerEmail;
+            if ((!avatar || !mail) && d.customerName) {
+              const u = usersCache.find(usr => 
+                (d.customerEmail && usr.email.toLowerCase() === d.customerEmail.toLowerCase()) ||
+                usr.name.toLowerCase() === d.customerName.toLowerCase()
+              );
+              if (u) {
+                if (!avatar) avatar = u.avatar;
+                if (!mail) mail = u.email;
+              }
             }
-          }
-          if (!avatar && d.customerName) {
-            avatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(d.customerName)}&background=047857&color=fff`;
-          }
-          return {
-            ...d,
-            customerAvatar: avatar,
-            customerEmail: mail || '',
-            _id: d._id.toString(),
-            orderDate: d.orderDate?.toISOString?.() || new Date().toISOString(),
-            createdAt: d.createdAt?.toISOString?.() || new Date().toISOString(),
-          } as unknown as OrderData;
-        });
-        ordersCache = mapped;
-        cachedOrdersResult = mapped;
-        lastOrdersFetch = Date.now();
-        cloudBackupService.setMongoHealthy(true);
-        return mapped;
+            if (!avatar && d.customerName) {
+              avatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(d.customerName)}&background=047857&color=fff`;
+            }
+            return {
+              ...d,
+              customerAvatar: avatar,
+              customerEmail: mail || '',
+              _id: d._id.toString(),
+              orderDate: d.orderDate?.toISOString?.() || new Date().toISOString(),
+              createdAt: d.createdAt?.toISOString?.() || new Date().toISOString(),
+            } as unknown as OrderData;
+          });
+          ordersCache = mapped;
+          cachedOrdersResult = mapped;
+          lastOrdersFetch = Date.now();
+          _lastOrdersSource = 'mongodb';
+          cloudBackupService.setMongoHealthy(true);
+          mirrorOrdersSnapshot(mapped).catch(() => {});
+          return mapped;
+        }
+      } catch (err: any) {
+        lastErr = err;
+        console.warn(`MongoDB getAllOrders query attempt ${attempt} failed:`, err?.message || err);
+        if (attempt < 2) await new Promise((r) => setTimeout(r, 200));
       }
-    } catch (err: any) {
-      lastErr = err;
-      cloudBackupService.setMongoHealthy(false, err?.message);
-      console.warn(`MongoDB getAllOrders query attempt ${attempt} failed:`, err?.message || err);
-      if (attempt < 2) await new Promise((r) => setTimeout(r, 200));
     }
+  } catch (err: any) {
+    lastErr = err;
   }
 
-  // Never answer with an empty/local fallback list: that is what made every order "disappear"
-  // (and could send a 0-order Telegram report). Failing lets pages keep what they already show
-  // and lets the scheduler retry.
-  throw lastErr instanceof Error ? lastErr : new DatabaseUnavailableError();
+  // MongoDB unavailable -> Auto-switch seamlessly to Firebase Firestore fallback
+  cloudBackupService.setMongoHealthy(false, lastErr?.message || 'Database unreachable');
+  const fbOrders = await fbGetAllOrders().catch(() => null);
+  if (fbOrders !== null) {
+    ordersCache = fbOrders;
+    cachedOrdersResult = fbOrders;
+    lastOrdersFetch = Date.now();
+    _lastOrdersSource = 'firebase';
+    return fbOrders;
+  }
+
+  // Resilient in-instance or local snapshot fallback if Firebase Firestore is not yet enabled
+  if (cachedOrdersResult && cachedOrdersResult.length > 0) {
+    _lastOrdersSource = 'cache';
+    return cachedOrdersResult;
+  }
+  const persisted = persistentStore.getOrders();
+  if (persisted && persisted.length > 0) {
+    ordersCache = persisted;
+    _lastOrdersSource = 'cache';
+    return persisted;
+  }
+
+  _lastOrdersSource = 'degraded';
+  return [];
 }
 
 // ---------- Order helpers ----------
@@ -1420,6 +1631,10 @@ export async function createOrder(data: Partial<OrderData>): Promise<OrderData> 
     } catch (e) {}
   }
 
+  if (!matchedUser) {
+    matchedUser = (await fbFindUser(custEmail || uId || custNameRaw).catch(() => null)) || undefined;
+  }
+
   if (matchedUser) {
     custAvatar = custAvatar || matchedUser.avatar || '';
     uId = uId || matchedUser.id;
@@ -1478,12 +1693,18 @@ export async function createOrder(data: Partial<OrderData>): Promise<OrderData> 
       walletCharged = true;
       invalidateUsersCache();
     } else {
-      await updateUserBalance(matchedUser.id || custEmail, totalBill, 'deduct');
+      const latestFbUser = await fbFindUser(matchedUser.email || matchedUser.id).catch(() => null);
+      const availBal = Number(latestFbUser?.balance ?? matchedUser.balance) || 0;
+      if (availBal < totalBill) {
+        throw new Error(`Insufficient wallet balance (available ৳${availBal.toFixed(2)}, bill ৳${totalBill.toFixed(2)}).`);
+      }
+      await updateUserBalance(matchedUser.email || matchedUser.id, totalBill, 'deduct');
       walletCharged = true;
     }
   }
 
-  // 2. Persist the order. If MongoDB is connected and the write fails, undo the wallet charge and fail loudly.
+  // 2. Persist the order. If MongoDB is unavailable or fails, failover to Firebase Firestore cleanly.
+  let savedToMongo = false;
   if (db && Order) {
     try {
       const doc = await Order.create({
@@ -1493,14 +1714,22 @@ export async function createOrder(data: Partial<OrderData>): Promise<OrderData> 
         dateString: bdDateStringOf(new Date(orderDateIso)),
       });
       if (doc) newOrder._id = doc._id.toString();
+      savedToMongo = true;
       cloudBackupService.setMongoHealthy(true);
     } catch (e: any) {
       cloudBackupService.setMongoHealthy(false, e?.message);
+      console.warn('MongoDB Order.create failed, falling back to Firebase Firestore:', e?.message);
       if (walletCharged && walletUserQuery && User) {
         await User.updateOne(walletUserQuery, { $inc: { balance: totalBill } }).catch(() => {});
       }
-      throw new Error(`Order could not be saved: ${e?.message || 'database error'}`);
+      await fbSaveFallbackOrder(newOrder).catch(() => {});
+      if (isWallet && totalBill > 0 && matchedUser) {
+        await fbUpdateUserBalance(matchedUser.email || matchedUser.id, totalBill, 'deduct').catch(() => {});
+      }
     }
+  } else {
+    cloudBackupService.setMongoHealthy(false, 'MongoDB unavailable during createOrder');
+    await fbSaveFallbackOrder(newOrder).catch(() => {});
   }
 
   // 3. Credit cash change to wallet (after the order is safely stored)
@@ -1509,10 +1738,12 @@ export async function createOrder(data: Partial<OrderData>): Promise<OrderData> 
   }
 
   // 4. totalSpent
-  if (totalBill > 0 && walletUserQuery && db && User) {
-    await User.updateOne(walletUserQuery, { $inc: { totalSpent: totalBill } }).catch(() => {});
-  }
-  if (matchedUser) {
+  if (totalBill > 0 && matchedUser) {
+    if (savedToMongo && walletUserQuery && db && User) {
+      await User.updateOne(walletUserQuery, { $inc: { totalSpent: totalBill } }).catch(() => {});
+    } else {
+      await fbRecalcCustomerTotals(custEmail, uId, custNameRaw).catch(() => {});
+    }
     persistentStore.updateUserProfile(matchedUser.email, {
       totalSpent: (matchedUser.totalSpent || 0) + totalBill
     });
@@ -1527,6 +1758,53 @@ export async function createOrder(data: Partial<OrderData>): Promise<OrderData> 
   return newOrder;
 }
 
+function computeOrderUpdateFields(prevOrder: OrderData, updates: Partial<OrderData>) {
+  const enrichedUpdates: Partial<OrderData> = { ...updates };
+  delete (enrichedUpdates as any)._id;
+  delete (enrichedUpdates as any).orderNumber;
+
+  const finalMethod = enrichedUpdates.paymentMethod ?? prevOrder.paymentMethod ?? 'Cash';
+  const finalBill = enrichedUpdates.totalBill !== undefined ? Number(enrichedUpdates.totalBill) || 0 : Number(prevOrder.totalBill) || 0;
+  let finalPaid = enrichedUpdates.paidAmount !== undefined ? Number(enrichedUpdates.paidAmount) || 0 : Number(prevOrder.paidAmount) || 0;
+
+  if (finalMethod === 'Wallet') {
+    finalPaid = finalBill;
+    enrichedUpdates.paidAmount = finalPaid;
+  }
+
+  const moneyChanged =
+    enrichedUpdates.totalBill !== undefined ||
+    enrichedUpdates.paidAmount !== undefined ||
+    enrichedUpdates.paymentMethod !== undefined;
+
+  const finalChange = finalPaid - finalBill;
+  if (moneyChanged) {
+    enrichedUpdates.changeDue = finalChange;
+    if (!enrichedUpdates.status || ['Paid', 'Due', 'Partial', 'Pending'].includes(enrichedUpdates.status)) {
+      if (finalBill > 0 && (finalPaid >= finalBill || finalMethod === 'Wallet')) enrichedUpdates.status = 'Paid';
+      else if (finalBill > 0 && finalPaid > 0 && finalPaid < finalBill) enrichedUpdates.status = 'Partial';
+      else if (finalBill > 0 && finalPaid === 0) enrichedUpdates.status = 'Due';
+      else enrichedUpdates.status = 'Pending';
+    }
+  }
+
+  const depositFlag = finalMethod !== 'Wallet' && (
+    enrichedUpdates.depositChangeToWallet !== undefined ? Boolean(enrichedUpdates.depositChangeToWallet) : Boolean(prevOrder.depositChangeToWallet)
+  );
+  enrichedUpdates.depositChangeToWallet = depositFlag && finalChange > 0;
+
+  const cancelledNow = (enrichedUpdates.status ?? prevOrder.status) === 'Cancelled';
+  const wasCancelled = prevOrder.status === 'Cancelled';
+
+  const effectOf = (method: string | undefined, bill: number, dep: number, cancelled: boolean) =>
+    cancelled ? 0 : (method === 'Wallet' ? -bill : 0) + dep;
+  const oldEffect = effectOf(prevOrder.paymentMethod, Number(prevOrder.totalBill) || 0, depositedChangeOf(prevOrder), wasCancelled);
+  const newEffect = effectOf(finalMethod, finalBill, enrichedUpdates.depositChangeToWallet ? Math.max(0, finalChange) : 0, cancelledNow);
+  const walletDelta = newEffect - oldEffect;
+
+  return { enrichedUpdates, walletDelta };
+}
+
 export async function updateOrder(id: string, updates: Partial<OrderData>): Promise<OrderData | null> {
   const isObjectId = /^[0-9a-fA-F]{24}$/.test(id);
   const query = isObjectId ? { _id: id } : { orderNumber: id };
@@ -1535,90 +1813,73 @@ export async function updateOrder(id: string, updates: Partial<OrderData>): Prom
   try { db = await connectToDatabase(); } catch { db = null; }
 
   if (db && Order) {
-    // Always read the authoritative previous state from MongoDB (never a per-instance cache)
-    const prevOrder = (await Order.findOne(query).lean()) as unknown as OrderData | null;
-    if (!prevOrder) return null;
+    try {
+      const prevOrder = (await Order.findOne(query).lean()) as unknown as OrderData | null;
+      if (!prevOrder) return null;
 
-    const enrichedUpdates: Partial<OrderData> = { ...updates };
-    delete (enrichedUpdates as any)._id;
-    delete (enrichedUpdates as any).orderNumber;
+      const { enrichedUpdates, walletDelta } = computeOrderUpdateFields(prevOrder, updates);
 
-    const finalMethod = enrichedUpdates.paymentMethod ?? prevOrder.paymentMethod ?? 'Cash';
-    const finalBill = enrichedUpdates.totalBill !== undefined ? Number(enrichedUpdates.totalBill) || 0 : Number(prevOrder.totalBill) || 0;
-    let finalPaid = enrichedUpdates.paidAmount !== undefined ? Number(enrichedUpdates.paidAmount) || 0 : Number(prevOrder.paidAmount) || 0;
+      const doc = await Order.findOneAndUpdate(query, enrichedUpdates, { new: true }).lean();
+      if (!doc) return null;
 
-    if (finalMethod === 'Wallet') {
-      finalPaid = finalBill;
-      enrichedUpdates.paidAmount = finalPaid;
-    }
-
-    const moneyChanged =
-      enrichedUpdates.totalBill !== undefined ||
-      enrichedUpdates.paidAmount !== undefined ||
-      enrichedUpdates.paymentMethod !== undefined;
-
-    const finalChange = finalPaid - finalBill;
-    if (moneyChanged) {
-      enrichedUpdates.changeDue = finalChange;
-      if (!enrichedUpdates.status || ['Paid', 'Due', 'Partial', 'Pending'].includes(enrichedUpdates.status)) {
-        if (finalBill > 0 && (finalPaid >= finalBill || finalMethod === 'Wallet')) enrichedUpdates.status = 'Paid';
-        else if (finalBill > 0 && finalPaid > 0 && finalPaid < finalBill) enrichedUpdates.status = 'Partial';
-        else if (finalBill > 0 && finalPaid === 0) enrichedUpdates.status = 'Due';
-        else enrichedUpdates.status = 'Pending';
+      const walletTarget =
+        (prevOrder.customerEmail || '').toLowerCase().trim() ||
+        prevOrder.userId ||
+        (prevOrder.customerName || '').trim();
+      if (walletDelta !== 0 && walletTarget) {
+        await updateUserBalance(walletTarget, Math.abs(walletDelta), walletDelta > 0 ? 'add' : 'deduct').catch(() => {});
       }
+
+      const formatted: OrderData = {
+        ...(doc as any),
+        _id: (doc as any)._id.toString(),
+        orderDate: (doc as any).orderDate?.toISOString?.() || new Date().toISOString(),
+        createdAt: (doc as any).createdAt?.toISOString?.() || new Date().toISOString(),
+      } as unknown as OrderData;
+
+      persistentStore.updateOrder(id, formatted);
+      ordersCache = ordersCache.map(o => (o._id === formatted._id) ? formatted : o);
+      cloudBackupService.backupOrder(formatted);
+
+      await recalcCustomerTotals(formatted.customerEmail || '', formatted.userId || '', formatted.customerName || '');
+      invalidateOrdersCache();
+      invalidateUsersCache();
+      return formatted;
+    } catch (e) {
+      console.warn('MongoDB updateOrder failed, switching to Firebase fallback:', e);
     }
-
-    // Deposit-change flag: keep previous unless explicitly provided
-    const depositFlag = finalMethod !== 'Wallet' && (
-      enrichedUpdates.depositChangeToWallet !== undefined ? Boolean(enrichedUpdates.depositChangeToWallet) : Boolean(prevOrder.depositChangeToWallet)
-    );
-    enrichedUpdates.depositChangeToWallet = depositFlag && finalChange > 0;
-
-    const cancelledNow = (enrichedUpdates.status ?? prevOrder.status) === 'Cancelled';
-    const wasCancelled = prevOrder.status === 'Cancelled';
-
-    // Wallet effect of an order = -(wallet charge) + (deposited change). Cancelled orders have no effect.
-    const effectOf = (method: string | undefined, bill: number, dep: number, cancelled: boolean) =>
-      cancelled ? 0 : (method === 'Wallet' ? -bill : 0) + dep;
-    const oldEffect = effectOf(prevOrder.paymentMethod, Number(prevOrder.totalBill) || 0, depositedChangeOf(prevOrder), wasCancelled);
-    const newEffect = effectOf(finalMethod, finalBill, enrichedUpdates.depositChangeToWallet ? Math.max(0, finalChange) : 0, cancelledNow);
-    const walletDelta = newEffect - oldEffect;
-
-    // 1. Update the order first
-    const doc = await Order.findOneAndUpdate(query, enrichedUpdates, { new: true }).lean();
-    if (!doc) return null;
-
-    // 2. Then apply the wallet difference
-    const walletTarget =
-      (prevOrder.customerEmail || '').toLowerCase().trim() ||
-      prevOrder.userId ||
-      (prevOrder.customerName || '').trim();
-    if (walletDelta !== 0 && walletTarget) {
-      await updateUserBalance(walletTarget, Math.abs(walletDelta), walletDelta > 0 ? 'add' : 'deduct').catch(() => {});
-    }
-
-    const formatted: OrderData = {
-      ...(doc as any),
-      _id: (doc as any)._id.toString(),
-      orderDate: (doc as any).orderDate?.toISOString?.() || new Date().toISOString(),
-      createdAt: (doc as any).createdAt?.toISOString?.() || new Date().toISOString(),
-    } as unknown as OrderData;
-
-    persistentStore.updateOrder(id, formatted);
-    ordersCache = ordersCache.map(o => (o._id === formatted._id) ? formatted : o);
-    cloudBackupService.backupOrder(formatted);
-
-    await recalcCustomerTotals(formatted.customerEmail || '', formatted.userId || '', formatted.customerName || '');
-    invalidateOrdersCache();
-    invalidateUsersCache();
-    return formatted;
   }
 
-  // Local dev fallback (no database)
-  const pFallback = persistentStore.updateOrder(id, updates);
+  // Firebase Firestore + persistent fallback
+  const fbPrev =
+    (await fbFindOrder(id).catch(() => null)) ||
+    ordersCache.find(o => o._id === id || o.orderNumber === id) ||
+    persistentStore.getOrders().find(o => o._id === id || o.orderNumber === id) ||
+    null;
+  if (!fbPrev) return null;
+
+  const { enrichedUpdates, walletDelta } = computeOrderUpdateFields(fbPrev, updates);
+  const updatedOrder: OrderData = {
+    ...fbPrev,
+    ...enrichedUpdates,
+    updatedAt: new Date().toISOString(),
+  } as OrderData;
+
+  await fbSaveFallbackOrder(updatedOrder).catch(() => {});
+  const walletTarget =
+    (fbPrev.customerEmail || '').toLowerCase().trim() ||
+    fbPrev.userId ||
+    (fbPrev.customerName || '').trim();
+  if (walletDelta !== 0 && walletTarget) {
+    await updateUserBalance(walletTarget, Math.abs(walletDelta), walletDelta > 0 ? 'add' : 'deduct').catch(() => {});
+  }
+  await fbRecalcCustomerTotals(updatedOrder.customerEmail || '', updatedOrder.userId || '', updatedOrder.customerName || '').catch(() => {});
+
+  persistentStore.updateOrder(id, updatedOrder);
+  ordersCache = ordersCache.map(o => (o._id === updatedOrder._id || o.orderNumber === updatedOrder.orderNumber) ? updatedOrder : o);
   invalidateOrdersCache();
   invalidateUsersCache();
-  return pFallback || (ordersCache.find(o => o._id === id || o.orderNumber === id) || null);
+  return updatedOrder;
 }
 
 export async function deleteOrder(id: string): Promise<boolean> {
@@ -1632,13 +1893,22 @@ export async function deleteOrder(id: string): Promise<boolean> {
   try { db = await connectToDatabase(); } catch { db = null; }
 
   let existing: any = null;
+  let removedFromMongo = false;
   if (db && Order) {
-    // Delete first, atomically. Only the request that actually removed the order may refund.
-    existing = await Order.findOneAndDelete(query).lean();
-    if (!existing) return false;
-  } else {
-    existing = persistentStore.getOrders().find(o => o._id === id || o.orderNumber === id) ||
-               ordersCache.find(o => o._id === id || o.orderNumber === id) || null;
+    try {
+      existing = await Order.findOneAndDelete(query).lean();
+      if (existing) removedFromMongo = true;
+    } catch (e) {
+      console.warn('MongoDB deleteOrder failed, trying Firebase fallback:', e);
+    }
+  }
+
+  if (!existing && !removedFromMongo) {
+    existing =
+      (await fbFindOrder(id).catch(() => null)) ||
+      persistentStore.getOrders().find(o => o._id === id || o.orderNumber === id) ||
+      ordersCache.find(o => o._id === id || o.orderNumber === id) ||
+      null;
     if (!existing) return false;
   }
 
@@ -1659,11 +1929,16 @@ export async function deleteOrder(id: string): Promise<boolean> {
   }
 
   const sid = existing._id?.toString?.() || id;
+  await fbRemoveOrder(sid).catch(() => {});
   persistentStore.deleteOrder(sid);
   if (sid !== id) persistentStore.deleteOrder(id);
   ordersCache = ordersCache.filter(o => o._id !== sid && o._id !== id);
 
-  await recalcCustomerTotals(custEmail, custUserId, custNameRaw);
+  if (removedFromMongo) {
+    await recalcCustomerTotals(custEmail, custUserId, custNameRaw);
+  } else {
+    await fbRecalcCustomerTotals(custEmail, custUserId, custNameRaw).catch(() => {});
+  }
 
   invalidateOrdersCache();
   invalidateUsersCache();
@@ -1688,15 +1963,27 @@ export async function getAllMenuItems(): Promise<MenuItemData[]> {
       menuItemsCache = mapped;
       cachedMenuResult = mapped;
       lastMenuFetch = now;
+      _lastMenuSource = 'mongodb';
+      mirrorMenuSnapshot(mapped).catch(() => {});
       return mapped;
     }
   } catch (err) {
-    console.warn("MongoDB getAllMenuItems error, fallback to persistentStore:", err);
+    console.warn("MongoDB getAllMenuItems error, switching to Firebase fallback:", err);
+  }
+
+  const fbItems = await fbGetAllMenuItems().catch(() => null);
+  if (fbItems !== null) {
+    menuItemsCache = fbItems;
+    cachedMenuResult = fbItems;
+    lastMenuFetch = now;
+    _lastMenuSource = 'firebase';
+    return fbItems;
   }
 
   const pItems = persistentStore.getMenuItems();
   cachedMenuResult = pItems;
   lastMenuFetch = now;
+  _lastMenuSource = pItems.length > 0 ? 'cache' : 'degraded';
   return pItems;
 }
 
@@ -1715,17 +2002,23 @@ export async function createMenuItem(data: Partial<MenuItemData>): Promise<MenuI
     calories: Number(data.calories) || 0,
   };
 
-  // Await MongoDB write for durable cloud persistence
+  let savedMongo = false;
   try {
     const db = await connectToDatabase();
     if (db && MenuItem) {
       const doc = await MenuItem.create({ ...newItem, _id: undefined });
       if (doc) newItem._id = doc._id.toString();
+      savedMongo = true;
     }
   } catch (e) {
     console.error('MongoDB MenuItem.create error:', e);
   }
 
+  if (savedMongo) {
+    fbUpsertDoc(FB_COLLECTIONS.menu, newItem._id!, newItem).catch(() => {});
+  } else {
+    await fbUpsertDoc(FB_COLLECTIONS.menu, newItem._id!, { ...newItem, _pendingMongoSync: true }).catch(() => {});
+  }
   persistentStore.saveMenuItem(newItem);
   menuItemsCache = [newItem, ...menuItemsCache];
   invalidateMenuCache();
@@ -1748,6 +2041,7 @@ export async function updateMenuItem(id: string, updates: Partial<MenuItemData>)
         } as unknown as MenuItemData;
         persistentStore.saveMenuItem(formatted);
         menuItemsCache = menuItemsCache.map(m => m._id === id ? formatted : m);
+        fbUpsertDoc(FB_COLLECTIONS.menu, formatted._id!, formatted).catch(() => {});
         return formatted;
       }
     }
@@ -1755,9 +2049,12 @@ export async function updateMenuItem(id: string, updates: Partial<MenuItemData>)
     console.error('MongoDB MenuItem.findOneAndUpdate error:', err);
   }
 
-  const current = persistentStore.getMenuItems().find(m => m._id === id);
+  const fbList = await fbGetAllMenuItems().catch(() => null);
+  const fbCurrent = fbList?.find(m => m._id === id || m.name === id);
+  const current = fbCurrent || persistentStore.getMenuItems().find(m => m._id === id);
   if (current) {
     const updated = { ...current, ...updates };
+    await fbUpsertDoc(FB_COLLECTIONS.menu, updated._id || id, { ...updated, _pendingMongoSync: true }).catch(() => {});
     persistentStore.saveMenuItem(updated);
     menuItemsCache = menuItemsCache.map(m => m._id === id ? updated : m);
     return updated;
@@ -1769,6 +2066,7 @@ export async function deleteMenuItem(id: string): Promise<boolean> {
   invalidateMenuCache();
   persistentStore.deleteMenuItem(id);
   menuItemsCache = menuItemsCache.filter(m => m._id !== id);
+  fbDeleteDoc(FB_COLLECTIONS.menu, id).catch(() => {});
 
   try {
     const db = await connectToDatabase();
@@ -1870,10 +2168,28 @@ export async function getChatMessages(query: {
       }
     }
   } catch (err) {
-    console.warn("MongoDB getChatMessages error, using cache fallback:", err);
+    console.warn("MongoDB getChatMessages error, trying Firebase fallback:", err);
   }
 
-  // 2. Fallback to persistentStore and in-memory cache
+  // 2. Firebase Firestore fallback
+  const fbMsgs = await fbGetChatMessages().catch(() => null);
+  if (fbMsgs && fbMsgs.length > 0) {
+    if (query.groupId) return fbMsgs.filter(m => m.groupId === query.groupId).slice(-200);
+    if (query.userId1 && query.userId2) {
+      const allUsers = usersCache.length > 0 ? usersCache : await getAllUsers();
+      const u1 = allUsers.find(u => u.id === query.userId1 || u.email.toLowerCase() === query.userId1?.toLowerCase());
+      const u2 = allUsers.find(u => u.id === query.userId2 || u.email.toLowerCase() === query.userId2?.toLowerCase());
+      const u1List = Array.from(new Set([query.userId1, u1?.id, u1?.email].filter(Boolean))) as string[];
+      const u2List = Array.from(new Set([query.userId2, u2?.id, u2?.email].filter(Boolean))) as string[];
+      return fbMsgs.filter(m =>
+        (u1List.includes(m.senderId) && u2List.includes(m.receiverId || '')) ||
+        (u2List.includes(m.senderId) && u1List.includes(m.receiverId || ''))
+      ).slice(-200);
+    }
+    return fbMsgs.slice(-200);
+  }
+
+  // 3. Fallback to persistentStore and in-memory cache
   const stored = persistentStore.getMessages(query);
   if (stored && stored.length > 0) {
     return stored;
@@ -1952,6 +2268,7 @@ export async function sendChatMessage(data: {
     console.warn("MongoDB Message.create error:", e);
   }
 
+  fbUpsertDoc(FB_COLLECTIONS.messages, newMsg.id, newMsg).catch(() => {});
   return newMsg;
 }
 
@@ -1979,7 +2296,13 @@ export async function getAllChatGroups(): Promise<ChatGroup[]> {
       }
     }
   } catch (err) {
-    console.warn("MongoDB groups fetch failed, using fallback:", err);
+    console.warn("MongoDB groups fetch failed, using Firebase fallback:", err);
+  }
+
+  const fbGroups = await fbGetChatGroups().catch(() => null);
+  if (fbGroups && fbGroups.length > 0) {
+    groupsCache = fbGroups;
+    return fbGroups;
   }
 
   const stored = persistentStore.getGroups();
@@ -2032,6 +2355,7 @@ export async function createChatGroup(data: {
     console.warn("Group save to DB failed, using memory:", err);
   }
 
+  fbUpsertDoc(FB_COLLECTIONS.groups, newGroup.id, newGroup).catch(() => {});
   persistentStore.addGroup(newGroup);
   groupsCache.unshift(newGroup);
   return newGroup;
@@ -2672,6 +2996,8 @@ export async function createPasswordResetRequest(email: string): Promise<Passwor
     console.warn("MongoDB save reset request failed, using memory:", err);
   }
 
+  fbUpsertDoc(FB_COLLECTIONS.passwordResets, newRequest.id, newRequest).catch(() => {});
+
   // Invalidate previous pending in memory cache
   resetRequestsCache = resetRequestsCache.map(r => 
     r.email === cleanEmail && r.status === 'pending' ? { ...r, status: 'cancelled' } : r
@@ -2705,7 +3031,12 @@ export async function getActivePasswordResetRequests(): Promise<PasswordResetReq
       }
     }
   } catch (err) {
-    console.warn("MongoDB get reset requests failed, using memory:", err);
+    console.warn("MongoDB get reset requests failed, trying Firebase fallback:", err);
+  }
+
+  const fbResets = await fbGetActiveResetRequests().catch(() => null);
+  if (fbResets) {
+    return fbResets.filter(r => r.status === 'pending' && new Date(r.expiresAt) > now);
   }
 
   return resetRequestsCache.filter(r => r.status === 'pending' && new Date(r.expiresAt) > now);
@@ -2752,6 +3083,17 @@ export async function verifyAndResetPassword(
     }
   } catch (err) {
     console.warn("MongoDB verify reset failed, checking memory:", err);
+  }
+
+  if (!matchedRequest) {
+    const fbResets = (await fbGetActiveResetRequests().catch(() => null)) || [];
+    const fbMatch = fbResets.find(
+      r => r.email === cleanEmail && r.code === cleanCode && r.status === 'pending' && new Date(r.expiresAt) > now
+    );
+    if (fbMatch) {
+      fbUpsertDoc(FB_COLLECTIONS.passwordResets, fbMatch.id, { status: 'used' }).catch(() => {});
+      matchedRequest = { ...fbMatch, status: 'used' };
+    }
   }
 
   if (!matchedRequest) {
@@ -2830,13 +3172,18 @@ export async function getAllDailyDuties(): Promise<DailyDutyAssignment[]> {
         updatedAt: d.updatedAt?.toISOString?.() || new Date().toISOString(),
       }));
       dailyDutiesCache = mapped;
+      mirrorDutiesSnapshot(mapped).catch(() => {});
       return mapped;
     }
   } catch (err: any) {
-    console.warn('MongoDB getAllDailyDuties failed:', err?.message || err);
-    // The per-instance cache is empty on a fresh server: returning it showed "No duty assignments"
+    console.warn('MongoDB getAllDailyDuties failed, trying Firebase fallback:', err?.message || err);
+    const fbDuties = await fbGetAllDailyDuties().catch(() => null);
+    if (fbDuties !== null) {
+      dailyDutiesCache = fbDuties;
+      return fbDuties;
+    }
     if (dailyDutiesCache.length > 0) return dailyDutiesCache;
-    throw err instanceof Error ? err : new DatabaseUnavailableError();
+    return [];
   }
   return dailyDutiesCache;
 }
@@ -2844,8 +3191,8 @@ export async function getAllDailyDuties(): Promise<DailyDutyAssignment[]> {
 export async function getDailyDutyForDate(dateStr: string): Promise<DailyDutyAssignment | null> {
   const cleanDate = dateStr.trim();
   try {
-    await connectToDatabase();
-    if (DutyAssignment) {
+    const conn = await connectToDatabase();
+    if (conn && DutyAssignment) {
       const doc = await DutyAssignment.findOne({ date: cleanDate }).lean();
       if (doc) {
         const d: any = doc;
@@ -2867,9 +3214,14 @@ export async function getDailyDutyForDate(dateStr: string): Promise<DailyDutyAss
           updatedAt: d.updatedAt?.toISOString?.() || new Date().toISOString(),
         };
       }
+      return null;
     }
   } catch (err) {
-    console.warn("MongoDB getDailyDutyForDate error:", err);
+    console.warn("MongoDB getDailyDutyForDate error, trying Firebase fallback:", err);
+  }
+  const fbDuties = await fbGetAllDailyDuties().catch(() => null);
+  if (fbDuties) {
+    return fbDuties.find(d => d.date === cleanDate) || null;
   }
   return dailyDutiesCache.find(d => d.date === cleanDate) || null;
 }
@@ -2933,6 +3285,8 @@ export async function assignDailyDuty(dutyData: {
     createdAt: saved?.createdAt?.toISOString?.() || now.toISOString(),
     updatedAt: now.toISOString(),
   };
+
+  fbUpsertDoc(FB_COLLECTIONS.duties, assignment.date, assignment).catch(() => {});
 
   const idx = dailyDutiesCache.findIndex(d => d.date === cleanDate);
   if (idx !== -1) {
@@ -3058,6 +3412,8 @@ export async function deleteDailyDuty(dutyIdOrDate: string): Promise<boolean> {
   } catch (err) {
     console.warn("MongoDB deleteDailyDuty error:", err);
   }
+  const target = dailyDutiesCache.find(d => d.id === dutyIdOrDate || d.date === dutyIdOrDate);
+  fbDeleteDoc(FB_COLLECTIONS.duties, target?.date || dutyIdOrDate).catch(() => {});
   dailyDutiesCache = dailyDutiesCache.filter(d => d.id !== dutyIdOrDate && d.date !== dutyIdOrDate);
   return true;
 }
@@ -3180,4 +3536,113 @@ export async function clearAuditLogs(): Promise<boolean> {
   } catch (err) {}
   auditLogsCache.length = 0;
   return true;
+}
+
+/**
+ * Full bi-directional cloud synchronization helper:
+ * 1) Reconciles any Firebase Firestore fallback changes back into MongoDB if MongoDB recovered.
+ * 2) Mirrors current MongoDB collections (orders, users, menu, duties, settings) into Firebase Firestore.
+ */
+export async function syncAllMongoToFirebase(): Promise<{
+  success: boolean;
+  ordersSynced: number;
+  usersSynced: number;
+  menuSynced: number;
+  dutiesSynced: number;
+  settingsSynced: number;
+  reconciledToMongo: number;
+  error?: string;
+}> {
+  resetFirebaseDbCircuitBreaker();
+  let ordersSynced = 0;
+  let usersSynced = 0;
+  let menuSynced = 0;
+  let dutiesSynced = 0;
+  let settingsSynced = 0;
+  let reconciledToMongo = 0;
+
+  try {
+    const db = await connectToDatabase();
+
+    // 1. Reconcile any records written during Firebase fallback back into MongoDB
+    if (db) {
+      const fbOrders = (await fbGetCollection<any>(FB_COLLECTIONS.orders).catch(() => null)) || [];
+      for (const fo of fbOrders) {
+        if (fo?._pendingMongoSync && fo?.orderNumber && Order) {
+          const exists = await Order.findOne({ orderNumber: fo.orderNumber }).lean().catch(() => null);
+          if (!exists) {
+            await Order.create({
+              ...fo,
+              _id: undefined,
+              orderDate: fo.orderDate ? new Date(fo.orderDate) : new Date(),
+              dateString: fo.dateString || bdDateStringOf(new Date(fo.orderDate || Date.now())),
+            }).catch(() => {});
+            reconciledToMongo++;
+          }
+          fbUpsertDoc(FB_COLLECTIONS.orders, fo._id || fo.orderNumber, { _pendingMongoSync: false }).catch(() => {});
+        }
+      }
+    }
+
+    // 2. Mirror MongoDB -> Firebase Firestore
+    invalidateOrdersCache();
+    invalidateUsersCache();
+    invalidateMenuCache();
+
+    const [orders, users, menu, duties] = await Promise.all([
+      getAllOrders(),
+      getAllUsers(),
+      getAllMenuItems(),
+      getAllDailyDuties(),
+    ]);
+
+    ordersSynced = await fbBatchUpsert(
+      FB_COLLECTIONS.orders,
+      orders.map((o) => ({ id: o._id || o.orderNumber, data: { ...o, _pendingMongoSync: false } }))
+    );
+    usersSynced = await fbBatchUpsert(
+      FB_COLLECTIONS.users,
+      users.map((u) => ({ id: u.email.toLowerCase().trim(), data: { ...u, _pendingMongoSync: false } }))
+    );
+    menuSynced = await fbBatchUpsert(
+      FB_COLLECTIONS.menu,
+      menu.map((m) => ({ id: m._id || m.name, data: { ...m, _pendingMongoSync: false } }))
+    );
+    dutiesSynced = await fbBatchUpsert(
+      FB_COLLECTIONS.duties,
+      duties.map((d) => ({ id: d.date || d.id, data: { ...d, _pendingMongoSync: false } }))
+    );
+
+    if (db && Setting) {
+      const settingKeys = ['order_control', 'route_permissions', 'telegram_settings', 'live_sync_versions'];
+      for (const k of settingKeys) {
+        const doc: any = await Setting.findOne({ key: k }).lean().catch(() => null);
+        if (doc?.value !== undefined) {
+          const ok = await fbSetSetting(k, doc.value);
+          if (ok) settingsSynced++;
+        }
+      }
+    }
+
+    return {
+      success: ordersSynced > 0 || usersSynced > 0 || settingsSynced > 0,
+      ordersSynced,
+      usersSynced,
+      menuSynced,
+      dutiesSynced,
+      settingsSynced,
+      reconciledToMongo,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      ordersSynced,
+      usersSynced,
+      menuSynced,
+      dutiesSynced,
+      settingsSynced,
+      reconciledToMongo,
+      error: err?.message || 'Failed to sync to Firebase Firestore',
+    };
+  }
 }

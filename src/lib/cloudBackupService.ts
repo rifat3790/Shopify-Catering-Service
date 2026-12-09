@@ -1,5 +1,12 @@
 import { adminAuth } from './firebaseAdmin';
 import { persistentStore } from './persistentStore';
+import {
+  FB_COLLECTIONS,
+  fbMirrorOrder,
+  fbMirrorUser,
+  fbUpsertDoc,
+  getFirebaseDbStatus,
+} from './firebaseDb';
 import { OrderData, MenuItemData, UserRecord, SUPER_ADMIN_EMAIL } from './types';
 import fs from 'fs';
 import path from 'path';
@@ -11,6 +18,8 @@ export interface BackupStatus {
   totalMenuItemsBackedUp: number;
   isMongoHealthy: boolean;
   isFallbackActive: boolean;
+  firebaseDbState: string;
+  firebaseDbError: string | null;
   statusMessage: string;
 }
 
@@ -49,6 +58,7 @@ export const cloudBackupService = {
   getStatus: (): BackupStatus => {
     const orders = persistentStore.getOrders();
     const menu = persistentStore.getMenuItems();
+    const fb = getFirebaseDbStatus();
     return {
       lastBackupAt: lastBackupTimestamp,
       totalOrdersBackedUp: orders.length,
@@ -56,16 +66,23 @@ export const cloudBackupService = {
       totalMenuItemsBackedUp: menu.length,
       isMongoHealthy: isMongoHealthyState,
       isFallbackActive: isFallbackActiveState,
-      statusMessage: isFallbackActiveState 
-        ? 'MongoDB Storage / Connection Limit: Resilient Fallback Engine Active (Zero Data Loss Guaranteed)'
-        : 'All Systems Operational • Mirrored Real-Time Backup Active',
+      firebaseDbState: fb.state,
+      firebaseDbError: fb.lastError,
+      statusMessage: isFallbackActiveState
+        ? fb.state === 'ready'
+          ? 'Firebase Firestore Auto-Fallback Active (All Reads & Writes Mirrored)'
+          : 'Resilient Local + Cache Fallback Active'
+        : fb.state === 'ready'
+        ? 'MongoDB Primary Active • Firebase Firestore Real-Time Mirror Ready'
+        : 'MongoDB Primary Active • Real-Time Cache Backup Active',
     };
   },
 
-  // Real-time Order Backup
+  // Real-time Order Backup (Mirrors to Firebase Firestore + Persistent Store)
   backupOrder: async (order: OrderData) => {
     try {
       persistentStore.saveOrder(order);
+      fbMirrorOrder(order).catch(() => {});
       lastBackupTimestamp = new Date().toISOString();
       cloudBackupService.saveLocalSnapshot();
     } catch (err) {
@@ -73,7 +90,7 @@ export const cloudBackupService = {
     }
   },
 
-  // Real-time User Balance & Profile Backup (Mirrored to Firebase & Persistent Store)
+  // Real-time User Balance & Profile Backup (Mirrored to Firebase Firestore, Claims & Persistent Store)
   backupUser: async (user: UserRecord) => {
     try {
       persistentStore.updateUserProfile(user.email, {
@@ -86,6 +103,8 @@ export const cloudBackupService = {
         avatar: user.avatar,
         phone: user.phone,
       });
+
+      fbMirrorUser(user).catch(() => {});
 
       // Mirror to Firebase Authentication Custom Claims if adminAuth is initialized
       if (adminAuth) {
@@ -118,6 +137,7 @@ export const cloudBackupService = {
   backupMenuItem: async (item: MenuItemData) => {
     try {
       persistentStore.saveMenuItem(item);
+      fbUpsertDoc(FB_COLLECTIONS.menu, item._id || item.name, { ...item, _pendingMongoSync: false }).catch(() => {});
       lastBackupTimestamp = new Date().toISOString();
       cloudBackupService.saveLocalSnapshot();
     } catch (err) {

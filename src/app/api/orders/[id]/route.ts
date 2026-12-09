@@ -3,6 +3,7 @@ import { updateOrder, deleteOrder } from '@/lib/dataStore';
 import { authorizeOrderModify, stripPrivilegedOrderFields } from '@/lib/orderAccess';
 import { connectToDatabase } from '@/lib/mongodb';
 import Order from '@/lib/models/Order';
+import { fbFindOrder } from '@/lib/firebaseDb';
 import { markChanged } from '@/lib/liveSyncServer';
 import { notifyOrderUpdated, notifyOrderDeleted, findOrderSnapshot } from '@/lib/notificationService';
 
@@ -12,10 +13,16 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    await connectToDatabase();
-    const isObjectId = /^[0-9a-fA-F]{24}$/.test(id);
-    const doc: any = Order ? await Order.findOne(isObjectId ? { _id: id } : { orderNumber: id }).lean() : null;
-    const order = doc ? { ...doc, _id: doc._id.toString() } : null;
+    const db = await connectToDatabase();
+    let order: any = null;
+    if (db && Order) {
+      const isObjectId = /^[0-9a-fA-F]{24}$/.test(id);
+      const doc: any = await Order.findOne(isObjectId ? { _id: id } : { orderNumber: id }).lean();
+      if (doc) order = { ...doc, _id: doc._id.toString() };
+    }
+    if (!order) {
+      order = await fbFindOrder(id).catch(() => null);
+    }
     if (!order) {
       return NextResponse.json({ success: false, error: 'Order not found' }, { status: 404 });
     }

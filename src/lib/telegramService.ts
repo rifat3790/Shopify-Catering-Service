@@ -1,5 +1,6 @@
 import { connectToDatabase } from './mongodb';
 import Setting from './models/Setting';
+import { fbGetSetting, fbSetSetting } from './firebaseDb';
 import { getAllOrders } from './dataStore';
 import { DailyDutyAssignment, OrderData } from './types';
 import { generateOrdersTablePngBuffer } from './telegramTableGenerator';
@@ -81,12 +82,12 @@ export function getBangladeshTimeInfo() {
 
 export async function getTelegramSettings(): Promise<TelegramSettingsData> {
   try {
-    await connectToDatabase();
-    if (Setting) {
+    const conn = await connectToDatabase();
+    if (conn && Setting) {
       const doc = await Setting.findOne({ key: 'telegram_settings' }).lean();
       if (doc && (doc as any).value) {
         const val = (doc as any).value;
-        return {
+        const formatted: TelegramSettingsData = {
           ...DEFAULT_TELEGRAM_SETTINGS,
           ...val,
           botToken: val.botToken || DEFAULT_TELEGRAM_BOT_TOKEN,
@@ -95,10 +96,24 @@ export async function getTelegramSettings(): Promise<TelegramSettingsData> {
           groups: Array.isArray(val.groups) ? val.groups : DEFAULT_TELEGRAM_SETTINGS.groups,
           logs: Array.isArray(val.logs) ? val.logs : [],
         };
+        fbSetSetting('telegram_settings', formatted).catch(() => {});
+        return formatted;
       }
     }
   } catch (err) {
     console.warn('getTelegramSettings fallback:', err);
+  }
+
+  const fbVal = await fbGetSetting<TelegramSettingsData>('telegram_settings').catch(() => null);
+  if (fbVal) {
+    return {
+      ...DEFAULT_TELEGRAM_SETTINGS,
+      ...fbVal,
+      botToken: fbVal.botToken || DEFAULT_TELEGRAM_BOT_TOKEN,
+      websiteUrl: migrateWebsiteUrl(fbVal.websiteUrl) || DEFAULT_WEBSITE_URL,
+      groups: Array.isArray(fbVal.groups) ? fbVal.groups : DEFAULT_TELEGRAM_SETTINGS.groups,
+      logs: Array.isArray(fbVal.logs) ? fbVal.logs : [],
+    };
   }
   return { ...DEFAULT_TELEGRAM_SETTINGS };
 }
@@ -129,11 +144,35 @@ export async function saveTelegramSettings(
   }
   if (updates.logs !== undefined) $set['value.logs'] = updates.logs.slice(0, 30);
 
-  await connectToDatabase();
-  if (Setting && Object.keys($set).length > 0) {
-    await Setting.findOneAndUpdate({ key: 'telegram_settings' }, { $set }, { upsert: true, new: true });
+  let mongoSaved = false;
+  try {
+    const conn = await connectToDatabase();
+    if (conn && Setting && Object.keys($set).length > 0) {
+      await Setting.findOneAndUpdate({ key: 'telegram_settings' }, { $set }, { upsert: true, new: true });
+      mongoSaved = true;
+    }
+  } catch (e) {
+    console.warn('saveTelegramSettings Mongo error, mirroring to Firebase:', e);
   }
-  return getTelegramSettings();
+
+  let result: TelegramSettingsData;
+  if (mongoSaved) {
+    result = await getTelegramSettings();
+  } else {
+    const prev = await getTelegramSettings();
+    const merged: any = { ...prev };
+    for (const k of EDITABLE_TELEGRAM_FIELDS) {
+      const v = (updates as any)[k];
+      if (v === undefined) continue;
+      if (k === 'botToken' && !String(v || '').trim()) continue;
+      merged[k] = v;
+    }
+    if (updates.logs !== undefined) merged.logs = updates.logs.slice(0, 30);
+    result = merged as TelegramSettingsData;
+  }
+
+  await fbSetSetting('telegram_settings', result).catch(() => {});
+  return result;
 }
 
 async function appendTelegramLog(entry: Omit<TelegramLogEntry, 'id' | 'timestamp'>) {

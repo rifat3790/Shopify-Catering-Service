@@ -78,8 +78,10 @@ function OrdersPageContent() {
       const res = await fetch(`/api/orders?t=${Date.now()}`, { cache: 'no-store' });
       const json = await res.json().catch(() => null);
       if (res.ok && json?.success && Array.isArray(json.data)) {
-        setOrders(json.data);
-        setClientCache('orders_list', json.data);
+        if (!json.degraded) {
+          setOrders(json.data);
+          setClientCache('orders_list', json.data);
+        }
         setLoadError(null);
       } else {
         setLoadError(json?.error || `Failed to load orders (${res.status})`);

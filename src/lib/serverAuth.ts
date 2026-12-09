@@ -3,6 +3,7 @@ import * as admin from 'firebase-admin';
 import './firebaseAdmin';
 import { connectToDatabase } from './mongodb';
 import User from './models/User';
+import { fbFindUser } from './firebaseDb';
 import { SUPER_ADMIN_EMAIL } from './types';
 
 export type RequesterRole = 'user' | 'admin' | 'super_admin';
@@ -61,19 +62,31 @@ export async function getRequester(request: Request): Promise<Requester | null> 
     if (email && email === SUPER_ADMIN_EMAIL.toLowerCase()) {
       role = 'super_admin';
     } else {
+      let resolvedFromMongo = false;
       try {
-        await connectToDatabase();
-        if (User) {
+        const db = await connectToDatabase();
+        if (db && User) {
           const doc: any = await User.findOne({ $or: [{ email }, { uid: decoded.uid }] })
             .select('role _id')
             .lean();
           if (doc) {
+            resolvedFromMongo = true;
             dbId = doc._id?.toString();
             if (doc.role === 'admin' || doc.role === 'super_admin') role = doc.role;
           }
         }
       } catch {
-        // fall through as plain user
+        // fall through to Firebase Firestore / custom claims
+      }
+
+      if (!resolvedFromMongo) {
+        const fbDoc = await fbFindUser(email || decoded.uid).catch(() => null);
+        if (fbDoc) {
+          dbId = fbDoc.id;
+          if (fbDoc.role === 'admin' || fbDoc.role === 'super_admin') role = fbDoc.role;
+        } else if (decoded.role === 'admin' || decoded.role === 'super_admin') {
+          role = decoded.role as RequesterRole;
+        }
       }
     }
 

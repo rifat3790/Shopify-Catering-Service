@@ -3,6 +3,8 @@ import mongoose from 'mongoose';
 import { connectToDatabase } from '@/lib/mongodb';
 import { adminAuth, adminStorage, getFirebaseUsersList } from '@/lib/firebaseAdmin';
 import { getAllUsers, getAllOrders } from '@/lib/dataStore';
+import { cloudBackupService } from '@/lib/cloudBackupService';
+import { getFirebaseDbStatus } from '@/lib/firebaseDb';
 
 export const dynamic = 'force-dynamic';
 
@@ -140,6 +142,10 @@ export async function GET() {
         totalCurrentDue,
         totalOrdersCount: allOrders.length,
         totalActiveUsers: allUsers.length,
+      },
+      failover: {
+        backupStatus: cloudBackupService.getStatus(),
+        firebaseDb: getFirebaseDbStatus(),
       }
     }, {
       headers: {

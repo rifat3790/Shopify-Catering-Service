@@ -66,8 +66,10 @@ function MenuPageContent() {
       const res = await fetch(`/api/menu?t=${Date.now()}`, { cache: 'no-store' });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success && Array.isArray(data.data)) {
-        setMenuItems(data.data);
-        setClientCache('menu_items', data.data);
+        if (!data.degraded) {
+          setMenuItems(data.data);
+          setClientCache('menu_items', data.data);
+        }
         setLoadError(null);
       } else {
         setLoadError(data?.error || `Failed to load menu (${res.status})`);

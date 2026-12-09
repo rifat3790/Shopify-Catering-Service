@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from './mongodb';
 import Order from './models/Order';
+import { fbFindOrder } from './firebaseDb';
 import { getRequester, isAdminRole, isSelf, unauthorized, forbidden, Requester } from './serverAuth';
 import { evaluateOrderAllowed, getOrderControl } from './orderControl';
 
@@ -37,17 +38,23 @@ export async function authorizeOrderModify(request: Request, id: string): Promis
   if (isAdminRole(who)) return who;
 
   try {
-    await connectToDatabase();
-    if (Order) {
+    const db = await connectToDatabase();
+    if (db && Order) {
       const isObjectId = /^[0-9a-fA-F]{24}$/.test(id);
       const doc: any = await Order.findOne(isObjectId ? { _id: id } : { orderNumber: id })
         .select('customerEmail userId')
         .lean();
       if (!doc) return NextResponse.json({ success: false, error: 'Order not found' }, { status: 404 });
       if (isSelf(who, doc.customerEmail, doc.userId)) return who;
+      return forbidden('You can only change your own orders.');
     }
   } catch {
-    // fall through to forbidden
+    // Fall through to Firebase Firestore fallback
+  }
+
+  const fbDoc = await fbFindOrder(id).catch(() => null);
+  if (fbDoc) {
+    if (isSelf(who, fbDoc.customerEmail, fbDoc.userId)) return who;
   }
   return forbidden('You can only change your own orders.');
 }

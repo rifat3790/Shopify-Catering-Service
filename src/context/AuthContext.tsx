@@ -13,6 +13,7 @@ import {
   type User,
 } from '@/lib/firebase';
 import { UserRole, SUPER_ADMIN_EMAIL } from '@/lib/types';
+import { clearClientCache } from '@/lib/clientCache';
 import { useLiveRefresh } from '@/lib/liveSync';
 
 // Attach the signed-in user's Firebase ID token to every same-origin /api request,
@@ -449,6 +450,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (typeof window !== 'undefined') {
       localStorage.removeItem('shopify_demo_user');
       localStorage.removeItem('shopify_cached_user');
+      clearClientCache();
     }
     await signOut(auth);
     setUser(null);

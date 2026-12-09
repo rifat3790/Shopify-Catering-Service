@@ -165,8 +165,10 @@ function AdminPageContent() {
 
       const o = await ordRes.json().catch(() => null);
       if (ordRes.ok && o?.success && Array.isArray(o.data)) {
-        setOrders(o.data);
-        setClientCache('orders_list', o.data);
+        if (!o.degraded) {
+          setOrders(o.data);
+          setClientCache('orders_list', o.data);
+        }
         setLoadError(null);
       } else if (!ordRes.ok) {
         setLoadError(o?.error || `Failed to load admin orders (${ordRes.status})`);
@@ -174,14 +176,14 @@ function AdminPageContent() {
 
       if (menuRes.ok) {
         const m = await menuRes.json().catch(() => null);
-        if (m?.success && m.data) {
+        if (m?.success && m.data && !m.degraded) {
           setMenuItems(m.data);
           setClientCache('menu_items', m.data);
         }
       }
       if (userRes.ok) {
         const u = await userRes.json().catch(() => null);
-        if (u?.success && u.data) {
+        if (u?.success && u.data && !u.degraded) {
           setMembers(u.data);
           setClientCache('members_list', u.data);
         }

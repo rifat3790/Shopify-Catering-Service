@@ -1,5 +1,6 @@
 import { connectToDatabase } from './mongodb';
 import Setting from './models/Setting';
+import { fbGetSetting, fbSetSetting } from './firebaseDb';
 import { LIVE_TOPICS, LiveTopic, LiveVersions } from './liveTopics';
 
 export type { LiveTopic, LiveVersions };
@@ -33,11 +34,22 @@ export async function markChanged(...topics: LiveTopic[]): Promise<void> {
 
   try {
     const conn = await connectToDatabase();
-    if (!conn || !Setting) return;
-    await Setting.updateOne({ key: DOC_KEY }, { $max }, { upsert: true });
+    if (conn && Setting) {
+      await Setting.updateOne({ key: DOC_KEY }, { $max }, { upsert: true });
+      return;
+    }
   } catch (err) {
-    console.warn('markChanged failed:', err);
+    console.warn('markChanged Mongo failed, mirroring to Firebase:', err);
   }
+
+  // Fallback to Firebase Firestore when MongoDB is unavailable
+  const current = (await fbGetSetting<LiveVersions>(DOC_KEY).catch(() => null)) || {};
+  const next: LiveVersions = { ...current };
+  for (const t of LIVE_TOPICS) {
+    const v = Math.max(Number(current[t]) || 0, memVersions[t] || 0);
+    if (v) next[t] = v;
+  }
+  fbSetSetting(DOC_KEY, next).catch(() => {});
 }
 
 /** Current version stamps for every topic. */
@@ -57,5 +69,12 @@ export async function getVersions(): Promise<LiveVersions> {
   } catch (err) {
     console.warn('getVersions fallback:', err);
   }
-  return { ...memVersions };
+
+  const fbVal = (await fbGetSetting<LiveVersions>(DOC_KEY).catch(() => null)) || {};
+  const out: LiveVersions = {};
+  for (const t of LIVE_TOPICS) {
+    const v = Math.max(Number(fbVal[t]) || 0, memVersions[t] || 0);
+    if (v) out[t] = v;
+  }
+  return out;
 }

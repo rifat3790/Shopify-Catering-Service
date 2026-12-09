@@ -1,14 +1,15 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/serverAuth';
-import { getAllMenuItems, createMenuItem, updateMenuItem, deleteMenuItem } from '@/lib/dataStore';
+import { getAllMenuItems, getLastMenuSource, createMenuItem, updateMenuItem, deleteMenuItem } from '@/lib/dataStore';
 import { markChanged } from '@/lib/liveSyncServer';
 import { createNotification } from '@/lib/notificationService';
 
 export async function GET() {
   try {
     const items = await getAllMenuItems();
+    const source = getLastMenuSource();
     return NextResponse.json(
-      { success: true, data: items },
+      { success: true, data: items, source, degraded: source === 'degraded' },
       { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' } }
     );
   } catch (error: any) {
