@@ -13,6 +13,7 @@ import DateFilterPills from '@/components/DateFilterPills';
 import LuxuryDatePicker from '@/components/LuxuryDatePicker';
 import LuxurySelect from '@/components/LuxurySelect';
 import ConfirmModal from '@/components/ConfirmModal';
+import LoadErrorBanner from '@/components/LoadErrorBanner';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
@@ -75,6 +76,7 @@ function AdminPageContent() {
     const cached = getClientCache<OrderData[]>('orders_list');
     return !cached || cached.length === 0;
   });
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<OrderData | null>(null);
   const [activeTab, setActiveTab] = useState<'orders' | 'menu' | 'balance' | 'resets' | 'timing' | 'duties'>('orders');
@@ -161,33 +163,38 @@ function AdminPageContent() {
         fetch(`/api/auth/reset-password?t=${Date.now()}`, { cache: 'no-store' })
       ]);
 
-      if (ordRes.ok) {
-        const o = await ordRes.json();
-        if (o.success && o.data) {
-          setOrders(o.data);
-          setClientCache('orders_list', o.data);
-        }
+      const o = await ordRes.json().catch(() => null);
+      if (ordRes.ok && o?.success && Array.isArray(o.data)) {
+        setOrders(o.data);
+        setClientCache('orders_list', o.data);
+        setLoadError(null);
+      } else if (!ordRes.ok) {
+        setLoadError(o?.error || `Failed to load admin orders (${ordRes.status})`);
       }
+
       if (menuRes.ok) {
-        const m = await menuRes.json();
-        if (m.success && m.data) {
+        const m = await menuRes.json().catch(() => null);
+        if (m?.success && m.data) {
           setMenuItems(m.data);
           setClientCache('menu_items', m.data);
         }
       }
       if (userRes.ok) {
-        const u = await userRes.json();
-        if (u.success && u.data) {
+        const u = await userRes.json().catch(() => null);
+        if (u?.success && u.data) {
           setMembers(u.data);
           setClientCache('members_list', u.data);
         }
+      } else if (!loadError) {
+        setLoadError(`Failed to load members (${userRes.status})`);
       }
       if (resetRes.ok) {
-        const r = await resetRes.json();
-        if (r.success && r.data) setResetRequests(r.data);
+        const r = await resetRes.json().catch(() => null);
+        if (r?.success && r.data) setResetRequests(r.data);
       }
-    } catch (e) {
-      console.warn('Using live state');
+    } catch (e: any) {
+      console.warn('Admin fetch error:', e);
+      setLoadError(e?.message || 'Unable to load admin data');
     } finally {
       setLoading(false);
     }
@@ -570,14 +577,28 @@ function AdminPageContent() {
 
               <MetricsOverview stats={dynamicStats} isLoading={loading} />
 
-              <LiveTrackerTable
-                orders={filteredByDateOrders}
-                onOpenNewOrder={() => setIsOrderModalOpen(true)}
-                onSelectInvoice={(order) => setSelectedInvoice(order)}
-                onUpdateStatus={handleUpdateStatus}
-                onDeleteOrder={handleDeleteOrder}
-                isLoading={loading}
-              />
+              {loadError && (
+                <LoadErrorBanner
+                  compact={orders.length > 0}
+                  message={loadError}
+                  onRetry={() => {
+                    if (orders.length === 0) setLoading(true);
+                    fetchAdminData();
+                  }}
+                  retrying={loading}
+                />
+              )}
+
+              {(!loadError || orders.length > 0) && (
+                <LiveTrackerTable
+                  orders={filteredByDateOrders}
+                  onOpenNewOrder={() => setIsOrderModalOpen(true)}
+                  onSelectInvoice={(order) => setSelectedInvoice(order)}
+                  onUpdateStatus={handleUpdateStatus}
+                  onDeleteOrder={handleDeleteOrder}
+                  isLoading={loading}
+                />
+              )}
             </div>
           ) : activeTab === 'timing' ? (
             <div className="space-y-6">

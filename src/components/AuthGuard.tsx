@@ -128,6 +128,64 @@ function PendingApprovalScreen({ user, onRefresh, onLogout }: { user: any; onRef
   );
 }
 
+function VerifyingClearanceScreen({ onRetry, onLogout }: { onRetry: () => Promise<void>; onLogout: () => Promise<void> }) {
+  const [tookLong, setTookLong] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => setTookLong(true), 4000);
+    return () => clearTimeout(t);
+  }, []);
+
+  if (!tookLong) {
+    return (
+      <LuxuryLoader
+        size="fullscreen"
+        message="Verifying enterprise clearance..."
+        subMessage="Checking administrator authorization status"
+      />
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 text-slate-100">
+      <div className="text-center space-y-4 max-w-md p-8 rounded-3xl bg-slate-900/90 border border-amber-500/40 shadow-2xl backdrop-blur-xl">
+        <div className="w-12 h-12 rounded-2xl bg-amber-950/60 border border-amber-500/50 flex items-center justify-center mx-auto text-amber-400">
+          <Clock className="w-6 h-6" />
+        </div>
+        <h2 className="font-serif font-bold text-xl text-white">Verifying Session</h2>
+        <p className="text-xs text-slate-400 leading-relaxed">
+          Account verification is taking longer than expected. Retry connecting to the server or sign out and sign back in.
+        </p>
+        <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+          <button
+            onClick={async () => {
+              setRetrying(true);
+              try {
+                await onRetry();
+              } finally {
+                setRetrying(false);
+              }
+            }}
+            disabled={retrying}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold text-xs transition-all disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${retrying ? 'animate-spin' : ''}`} />
+            <span>{retrying ? 'Retrying...' : 'Retry Verification'}</span>
+          </button>
+          <button
+            onClick={() => onLogout()}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700 transition-colors"
+          >
+            <LogOut className="w-3.5 h-3.5 text-rose-400" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface AuthGuardProps {
   children: React.ReactNode;
   allowedRoles?: UserRole[];
@@ -241,14 +299,8 @@ export default function AuthGuard({ children, allowedRoles }: AuthGuardProps) {
         />
       );
     }
-    // Status is still synchronizing from DB; hold behind LuxuryLoader until verified
-    return (
-      <LuxuryLoader
-        size="fullscreen"
-        message="Verifying enterprise clearance..."
-        subMessage="Checking administrator authorization status"
-      />
-    );
+    // Status is still synchronizing from DB; hold behind loader (with retry escape if DB is slow)
+    return <VerifyingClearanceScreen onRetry={refreshUser} onLogout={logout} />;
   }
 
   // Role authorization check (static role restrictions)

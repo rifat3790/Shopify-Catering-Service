@@ -10,6 +10,7 @@ import TelegramBotPanel from '@/components/TelegramBotPanel';
 import LuxuryDatePicker from '@/components/LuxuryDatePicker';
 import LuxurySelect from '@/components/LuxurySelect';
 import ConfirmModal from '@/components/ConfirmModal';
+import LoadErrorBanner from '@/components/LoadErrorBanner';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
@@ -68,6 +69,7 @@ function SuperAdminDashboardContent() {
     const cached = getClientCache<UserRecord[]>('members_list');
     return !cached || cached.length === 0;
   });
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [statusTab, setStatusTab] = useState<'all' | 'approved' | 'pending'>('all');
@@ -156,30 +158,32 @@ function SuperAdminDashboardContent() {
         fetch(`/api/admin/permissions?t=${Date.now()}`, { cache: 'no-store' }),
       ]);
 
-      if (uRes.ok) {
-        const json = await uRes.json();
-        if (json.success && json.data) {
-          setUsers(json.data);
-          setClientCache('members_list', json.data);
-        }
+      const json = await uRes.json().catch(() => null);
+      if (uRes.ok && json?.success && Array.isArray(json.data)) {
+        setUsers(json.data);
+        setClientCache('members_list', json.data);
+        setLoadError(null);
+      } else {
+        setLoadError(json?.error || `Failed to load users (${uRes.status})`);
       }
 
       if (rRes.ok) {
-        const rJson = await rRes.json();
-        if (rJson.success && rJson.data) {
+        const rJson = await rRes.json().catch(() => null);
+        if (rJson?.success && rJson.data) {
           setResetRequests(rJson.data);
         }
       }
 
       if (pRes.ok) {
-        const pJson = await pRes.json();
+        const pJson = await pRes.json().catch(() => null);
         // Never overwrite permission toggles the super admin hasn't saved yet
-        if (pJson.success && pJson.data && !permsDirtyRef.current) {
+        if (pJson?.success && pJson.data && !permsDirtyRef.current) {
           setRoutePerms(pJson.data);
         }
       }
-    } catch (e) {
+    } catch (e: any) {
       console.warn('Error fetching users:', e);
+      setLoadError(e?.message || 'Error fetching users');
     } finally {
       setLoading(false);
     }
@@ -1630,12 +1634,20 @@ function SuperAdminDashboardContent() {
               </div>
             </div>
 
+            {loadError && users.length > 0 && (
+              <div className="px-4 pt-3">
+                <LoadErrorBanner compact message={loadError} onRetry={() => fetchUsers(false)} retrying={loading} />
+              </div>
+            )}
+
             {/* Mobile Touch-Friendly Member Cards (md:hidden) */}
             <div className="md:hidden space-y-3 p-3">
               {loading ? (
                 <div className="py-8">
                   <LuxuryLoader message="Loading member directory..." subMessage="Fetching dynamic balances & real accounts" />
                 </div>
+              ) : loadError && users.length === 0 ? (
+                <LoadErrorBanner message={loadError} onRetry={() => fetchUsers(false)} retrying={loading} />
               ) : filteredUsers.length === 0 ? (
                 <div className="py-8 text-center text-slate-400 text-xs">
                   {language === 'bn' 
@@ -1787,6 +1799,12 @@ function SuperAdminDashboardContent() {
                     <tr>
                       <td colSpan={6} className="py-12">
                         <LuxuryLoader message="Loading member directory..." subMessage="Fetching dynamic balances & real accounts" />
+                      </td>
+                    </tr>
+                  ) : loadError && users.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="p-6">
+                        <LoadErrorBanner message={loadError} onRetry={() => fetchUsers(false)} retrying={loading} />
                       </td>
                     </tr>
                   ) : filteredUsers.length === 0 ? (

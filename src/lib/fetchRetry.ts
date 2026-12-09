@@ -8,7 +8,9 @@
  * Only idempotent GET/HEAD requests are retried; writes are never repeated.
  */
 
-const RETRY_DELAYS_MS = [600, 1500];
+const RETRY_DELAYS_MS = [600];
+const DEFAULT_GET_TIMEOUT_MS = 14000;
+const FAST_FAILURE_THRESHOLD_MS = 6000;
 const RETRY_STATUSES = new Set([500, 502, 503, 504]);
 // Polled endpoints that already re-run on their own schedule
 const SKIP_PATHS = [/^\/api\/sync/, /^\/api\/users\/presence/, /^\/api\/telegram\/automate/];
@@ -41,14 +43,29 @@ export function installFetchRetry() {
 
     for (let attempt = 0; ; attempt++) {
       const req = input instanceof Request ? input.clone() : input;
+      const startedAt = Date.now();
+      const hasCallerSignal = Boolean(init?.signal);
+      const controller = hasCallerSignal ? null : new AbortController();
+      const timeoutId = controller
+        ? setTimeout(() => controller.abort(new DOMException('Request timeout', 'TimeoutError')), DEFAULT_GET_TIMEOUT_MS)
+        : null;
+
       try {
-        const res = await baseFetch(req, init);
+        const res = await baseFetch(req, controller ? { ...init, signal: controller.signal } : init);
         if (!RETRY_STATUSES.has(res.status) || attempt >= RETRY_DELAYS_MS.length) return res;
+        // Skip blind retry if this attempt already spent most of the wait budget
+        if (Date.now() - startedAt > FAST_FAILURE_THRESHOLD_MS) return res;
       } catch (err) {
         // Aborted by the caller (timeout / navigation): don't retry
-        if ((err as any)?.name === 'AbortError' || init?.signal?.aborted) throw err;
-        if (attempt >= RETRY_DELAYS_MS.length) throw err;
+        if (init?.signal?.aborted) throw err;
+        const isInternalTimeout = controller?.signal.aborted;
+        if (isInternalTimeout || attempt >= RETRY_DELAYS_MS.length || Date.now() - startedAt > FAST_FAILURE_THRESHOLD_MS) {
+          throw err;
+        }
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
       }
+
       if (init?.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       await sleep(RETRY_DELAYS_MS[attempt]);
     }

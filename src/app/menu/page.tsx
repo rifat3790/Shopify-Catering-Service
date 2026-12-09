@@ -6,6 +6,7 @@ import AuthGuard from '@/components/AuthGuard';
 import LuxuryLoader from '@/components/LuxuryLoader';
 import QuickOrderModal from '@/components/QuickOrderModal';
 import InvoiceModal from '@/components/InvoiceModal';
+import LoadErrorBanner from '@/components/LoadErrorBanner';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
@@ -43,6 +44,7 @@ function MenuPageContent() {
     const cached = getClientCache<MenuItemData[]>('menu_items');
     return !cached || cached.length === 0;
   });
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Admin CRUD Modal state
   const [isDishModalOpen, setIsDishModalOpen] = useState(false);
@@ -62,13 +64,17 @@ function MenuPageContent() {
     }
     try {
       const res = await fetch(`/api/menu?t=${Date.now()}`, { cache: 'no-store' });
-      const data = await res.json();
-      if (data.success && data.data) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && Array.isArray(data.data)) {
         setMenuItems(data.data);
         setClientCache('menu_items', data.data);
+        setLoadError(null);
+      } else {
+        setLoadError(data?.error || `Failed to load menu (${res.status})`);
       }
-    } catch (e) {
+    } catch (e: any) {
       console.warn('Error fetching menu items:', e);
+      setLoadError(e?.message || 'Error fetching menu items');
     } finally {
       setLoading(false);
     }
@@ -307,8 +313,13 @@ function MenuPageContent() {
         </div>
 
         {/* Menu Grid / Empty State */}
+        {loadError && menuItems.length > 0 && (
+          <LoadErrorBanner compact message={loadError} onRetry={() => loadMenu(false)} retrying={loading} />
+        )}
         {loading ? (
           <LuxuryLoader message="Loading catering dishes..." subMessage="Fetching available menu items" />
+        ) : loadError && menuItems.length === 0 ? (
+          <LoadErrorBanner message={loadError} onRetry={() => loadMenu(false)} retrying={loading} />
         ) : filteredItems.length === 0 ? (
           <div className="text-center py-20 rounded-3xl bg-white dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800/80 p-8 max-w-lg mx-auto space-y-4 shadow-xs">
             <div className="w-16 h-16 rounded-3xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 flex items-center justify-center mx-auto text-amber-500 dark:text-amber-400">

@@ -133,29 +133,30 @@ export async function getAllUsers(): Promise<UserRecord[]> {
     return cachedUsersResult;
   }
 
-  // 1. Fetch real registered users from Firebase Authentication (cached for fast 0-latency)
-  const fbUsers = await getCachedFbUsers();
+  // 1. Run Firebase users lookup and MongoDB connection in parallel
+  const fbPromise = getCachedFbUsers().catch(() => []);
+  let fbUsers: Awaited<ReturnType<typeof getCachedFbUsers>> = [];
 
   // 2. Try MongoDB
   let mongoDocs: any[] = [];
   let deletedSet = new Set<string>();
 
   try {
-    const conn = await connectToDatabase();
+    const [resolvedFbUsers, conn] = await Promise.all([fbPromise, connectToDatabase()]);
+    fbUsers = resolvedFbUsers;
     if (!conn) throw new DatabaseUnavailableError();
 
-    // Read deleted_users tombstone list
-    if (Setting) {
-      const delDoc = await Setting.findOne({ key: 'deleted_users' }).lean();
-      if (delDoc && Array.isArray((delDoc as any).value)) {
-        deletedSet = new Set((delDoc as any).value.map((x: any) => String(x).toLowerCase().trim()));
-      }
+    // Read deleted_users tombstone list and User docs in parallel
+    const [delDoc, rawDocs] = await Promise.all([
+      Setting ? Setting.findOne({ key: 'deleted_users' }).lean().catch(() => null) : Promise.resolve(null),
+      User ? User.find().sort({ createdAt: -1 }).lean() : Promise.resolve([]),
+    ]);
+
+    if (delDoc && Array.isArray((delDoc as any).value)) {
+      deletedSet = new Set((delDoc as any).value.map((x: any) => String(x).toLowerCase().trim()));
     }
 
-    if (User) {
-      // 1 single query to fetch all documents
-      const rawDocs = await User.find().sort({ createdAt: -1 }).lean();
-      
+    if (User && Array.isArray(rawDocs)) {
       // Filter out tombstoned deleted users
       mongoDocs = rawDocs.filter((d: any) => {
         const mEmail = (d.email || '').toLowerCase().trim();
@@ -169,6 +170,7 @@ export async function getAllUsers(): Promise<UserRecord[]> {
 
       // Fast in-memory lookup to check for missing Firebase users
       const existingEmailSet = new Set(mongoDocs.map((d: any) => (d.email || '').toLowerCase().trim()));
+      let writeUnavailable = false;
       
       for (const fb of fbUsers) {
         if (!fb.email) continue;
@@ -180,6 +182,7 @@ export async function getAllUsers(): Promise<UserRecord[]> {
         }
 
         if (!existingEmailSet.has(emailClean)) {
+          if (writeUnavailable) continue;
           const isSuper = emailClean === SUPER_ADMIN_EMAIL.toLowerCase();
           const targetRole = isSuper ? 'super_admin' : (fb.role === 'admin' ? 'admin' : 'user');
           try {
@@ -197,7 +200,9 @@ export async function getAllUsers(): Promise<UserRecord[]> {
             });
             mongoDocs.push(newDoc.toObject ? newDoc.toObject() : newDoc);
             existingEmailSet.add(emailClean);
-          } catch (e) {}
+          } catch (e) {
+            writeUnavailable = true;
+          }
         }
       }
     }
@@ -515,21 +520,32 @@ export async function syncUser(userData: {
   try {
     await connectToDatabase();
 
-    // When a user signs in or registers fresh, clear any previous deletion tombstone so their new account works permanently
-    if (Setting) {
-      await Setting.findOneAndUpdate(
-        { key: 'deleted_users' },
-        { $pull: { value: { $in: [emailClean, uidClean].filter(Boolean) } } }
-      ).catch(() => {});
-    }
-
     if (User) {
-      let doc = await User.findOne({
-        $or: [
-          { email: emailClean },
-          ...(userData.uid ? [{ uid: userData.uid }] : [])
-        ]
-      });
+      // Run fast read queries first so session sync never blocks on a write lock when the user isn't tombstoned
+      const [delDoc, existingDoc] = await Promise.all([
+        Setting ? Setting.findOne({ key: 'deleted_users' }).lean().catch(() => null) : Promise.resolve(null),
+        User.findOne({
+          $or: [
+            { email: emailClean },
+            ...(userData.uid ? [{ uid: userData.uid }] : [])
+          ]
+        }),
+      ]);
+
+      if (Setting && delDoc && Array.isArray((delDoc as any).value)) {
+        const hasTombstone = (delDoc as any).value.some((v: any) => {
+          const s = String(v).toLowerCase().trim();
+          return s === emailClean || (uidClean && s === uidClean);
+        });
+        if (hasTombstone) {
+          Setting.findOneAndUpdate(
+            { key: 'deleted_users' },
+            { $pull: { value: { $in: [emailClean, uidClean].filter(Boolean) } } }
+          ).catch(() => {});
+        }
+      }
+
+      let doc = existingDoc;
       if (!doc) {
         // Create new real authenticated user in MongoDB
         doc = await User.create({
@@ -1209,49 +1225,53 @@ export async function getAllOrders(): Promise<OrderData[]> {
     return cachedOrdersResult;
   }
 
+  const db = await connectToDatabase();
+  if (!db) {
+    throw new DatabaseUnavailableError();
+  }
+
   let lastErr: any = null;
   for (let attempt = 1; attempt <= 2; attempt++) {
-  try {
-    const db = await connectToDatabase();
-    if (!db) throw new DatabaseUnavailableError();
-    if (Order) {
-      const docs = await Order.find().sort({ createdAt: -1 }).lean();
-      const mapped = docs.map((d: any) => {
-        let avatar = d.customerAvatar;
-        let mail = d.customerEmail;
-        if ((!avatar || !mail) && d.customerName) {
-          const u = usersCache.find(usr => 
-            (d.customerEmail && usr.email.toLowerCase() === d.customerEmail.toLowerCase()) ||
-            usr.name.toLowerCase() === d.customerName.toLowerCase()
-          );
-          if (u) {
-            if (!avatar) avatar = u.avatar;
-            if (!mail) mail = u.email;
+    try {
+      if (Order) {
+        const docs = await Order.find().sort({ createdAt: -1 }).lean();
+        const mapped = docs.map((d: any) => {
+          let avatar = d.customerAvatar;
+          let mail = d.customerEmail;
+          if ((!avatar || !mail) && d.customerName) {
+            const u = usersCache.find(usr => 
+              (d.customerEmail && usr.email.toLowerCase() === d.customerEmail.toLowerCase()) ||
+              usr.name.toLowerCase() === d.customerName.toLowerCase()
+            );
+            if (u) {
+              if (!avatar) avatar = u.avatar;
+              if (!mail) mail = u.email;
+            }
           }
-        }
-        if (!avatar && d.customerName) {
-          avatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(d.customerName)}&background=047857&color=fff`;
-        }
-        return {
-          ...d,
-          customerAvatar: avatar,
-          customerEmail: mail || '',
-          _id: d._id.toString(),
-          orderDate: d.orderDate?.toISOString?.() || new Date().toISOString(),
-          createdAt: d.createdAt?.toISOString?.() || new Date().toISOString(),
-        } as unknown as OrderData;
-      });
-      ordersCache = mapped;
-      cachedOrdersResult = mapped;
-      lastOrdersFetch = now;
-      cloudBackupService.setMongoHealthy(true);
-      return mapped;
+          if (!avatar && d.customerName) {
+            avatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(d.customerName)}&background=047857&color=fff`;
+          }
+          return {
+            ...d,
+            customerAvatar: avatar,
+            customerEmail: mail || '',
+            _id: d._id.toString(),
+            orderDate: d.orderDate?.toISOString?.() || new Date().toISOString(),
+            createdAt: d.createdAt?.toISOString?.() || new Date().toISOString(),
+          } as unknown as OrderData;
+        });
+        ordersCache = mapped;
+        cachedOrdersResult = mapped;
+        lastOrdersFetch = Date.now();
+        cloudBackupService.setMongoHealthy(true);
+        return mapped;
+      }
+    } catch (err: any) {
+      lastErr = err;
+      cloudBackupService.setMongoHealthy(false, err?.message);
+      console.warn(`MongoDB getAllOrders query attempt ${attempt} failed:`, err?.message || err);
+      if (attempt < 2) await new Promise((r) => setTimeout(r, 200));
     }
-  } catch (err: any) {
-    lastErr = err;
-    cloudBackupService.setMongoHealthy(false, err?.message);
-    console.warn(`MongoDB getAllOrders attempt ${attempt} failed:`, err?.message || err);
-  }
   }
 
   // Never answer with an empty/local fallback list: that is what made every order "disappear"

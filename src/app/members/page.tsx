@@ -6,6 +6,7 @@ import Sidebar from '@/components/Sidebar';
 import AuthGuard from '@/components/AuthGuard';
 import LuxuryLoader, { LuxurySpinnerIcon } from '@/components/LuxuryLoader';
 import QuickOrderModal from '@/components/QuickOrderModal';
+import LoadErrorBanner from '@/components/LoadErrorBanner';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { UserRecord, SUPER_ADMIN_EMAIL } from '@/lib/types';
@@ -43,6 +44,7 @@ function MembersPageContent() {
     const cached = getClientCache<UserRecord[]>('members_list');
     return !cached || cached.length === 0;
   });
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('All');
   const [statusTab, setStatusTab] = useState<'all' | 'approved' | 'pending'>('all');
@@ -77,15 +79,17 @@ function MembersPageContent() {
     }
     try {
       const res = await fetch(`/api/users?t=${Date.now()}`, { cache: 'no-store' });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success && json.data) {
-          setMembers(json.data);
-          setClientCache('members_list', json.data);
-        }
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && Array.isArray(json.data)) {
+        setMembers(json.data);
+        setClientCache('members_list', json.data);
+        setLoadError(null);
+      } else {
+        setLoadError(json?.error || `Failed to load team directory (${res.status})`);
       }
-    } catch (e) {
+    } catch (e: any) {
       console.warn('Error fetching members:', e);
+      setLoadError(e?.message || 'Error fetching members');
     } finally {
       setLoading(false);
     }
@@ -466,8 +470,13 @@ function MembersPageContent() {
         </div>
 
         {/* Member Grid Cards */}
+        {loadError && members.length > 0 && (
+          <LoadErrorBanner compact message={loadError} onRetry={() => fetchMembers(false)} retrying={loading} />
+        )}
         {loading ? (
           <LuxuryLoader message="Loading team members..." subMessage="Fetching dynamic balances & profiles" />
+        ) : loadError && members.length === 0 ? (
+          <LoadErrorBanner message={loadError} onRetry={() => fetchMembers(false)} retrying={loading} />
         ) : filteredMembers.length === 0 ? (
           <div className="text-center py-16 text-slate-400 text-xs">
             {language === 'bn'

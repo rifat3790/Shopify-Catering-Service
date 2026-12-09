@@ -8,6 +8,7 @@ import QuickOrderModal from '@/components/QuickOrderModal';
 import InvoiceModal from '@/components/InvoiceModal';
 import DateFilterPills from '@/components/DateFilterPills';
 import ConfirmModal from '@/components/ConfirmModal';
+import LoadErrorBanner from '@/components/LoadErrorBanner';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
@@ -54,6 +55,7 @@ function OrdersPageContent() {
     const cached = getClientCache<OrderData[]>('orders_list');
     return !cached || cached.length === 0;
   });
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [selectedInvoice, setSelectedInvoice] = useState<OrderData | null>(null);
@@ -74,15 +76,21 @@ function OrdersPageContent() {
     }
     try {
       const res = await fetch(`/api/orders?t=${Date.now()}`, { cache: 'no-store' });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success && json.data) {
-          setOrders(json.data);
-          setClientCache('orders_list', json.data);
-        }
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && Array.isArray(json.data)) {
+        setOrders(json.data);
+        setClientCache('orders_list', json.data);
+        setLoadError(null);
+      } else {
+        setLoadError(json?.error || `Failed to load orders (${res.status})`);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.warn('Failed to load orders:', err);
+      setLoadError(
+        err?.name === 'TimeoutError'
+          ? (language === 'bn' ? 'সার্ভার থেকে রেসপন্স আসতে দেরি হচ্ছে। আবার চেষ্টা করুন।' : 'Server request timed out. Please retry.')
+          : (err?.message || 'Failed to load orders')
+      );
     } finally {
       setLoading(false);
     }
@@ -429,10 +437,15 @@ function OrdersPageContent() {
         </div>
 
         {/* Orders Master List Table */}
+        {loadError && orders.length > 0 && (
+          <LoadErrorBanner compact message={loadError} onRetry={() => fetchOrders(false)} retrying={loading} />
+        )}
         {loading ? (
           <div className="py-20 flex justify-center">
             <LuxuryLoader size="md" message="Loading master order ledger..." />
           </div>
+        ) : loadError && orders.length === 0 ? (
+          <LoadErrorBanner message={loadError} onRetry={() => fetchOrders(false)} retrying={loading} />
         ) : filteredOrders.length === 0 ? (
           <div className="p-12 text-center rounded-3xl bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 space-y-3">
             <Receipt className="w-10 h-10 mx-auto text-slate-400 dark:text-slate-600" />

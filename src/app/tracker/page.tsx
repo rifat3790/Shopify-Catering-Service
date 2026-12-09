@@ -9,6 +9,7 @@ import QuickOrderModal from '@/components/QuickOrderModal';
 import InvoiceModal from '@/components/InvoiceModal';
 import DateFilterPills from '@/components/DateFilterPills';
 import DailyDutyScheduleCard from '@/components/DailyDutyScheduleCard';
+import LoadErrorBanner from '@/components/LoadErrorBanner';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
 import { OrderData } from '@/lib/types';
@@ -33,6 +34,7 @@ function TrackerContent() {
     const cached = getClientCache<OrderData[]>('orders_list');
     return !cached || cached.length === 0;
   });
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<OrderData | null>(null);
 
@@ -42,23 +44,25 @@ function TrackerContent() {
         fetch(`/api/orders?t=${Date.now()}`, { cache: 'no-store' }),
         fetch(`/api/users?t=${Date.now()}`, { cache: 'no-store' })
       ]);
-      if (ordersRes.ok) {
-        const oData = await ordersRes.json();
-        if (oData.success && oData.data) {
-          setOrders(oData.data);
-          setClientCache('orders_list', oData.data);
-        }
+      const oData = await ordersRes.json().catch(() => null);
+      if (ordersRes.ok && oData?.success && Array.isArray(oData.data)) {
+        setOrders(oData.data);
+        setClientCache('orders_list', oData.data);
+        setLoadError(null);
+      } else {
+        setLoadError(oData?.error || `Failed to load tracker orders (${ordersRes.status})`);
       }
       if (usersRes.ok) {
-        const uData = await usersRes.json();
-        if (uData.success && Array.isArray(uData.data)) {
+        const uData = await usersRes.json().catch(() => null);
+        if (uData?.success && Array.isArray(uData.data)) {
           const sum = uData.data.reduce((acc: number, curr: any) => acc + (Number(curr.balance) || 0), 0);
           setTotalBalance(sum);
           setClientCache('total_balance', sum);
         }
       }
-    } catch (err) {
-      console.warn("Using live data");
+    } catch (err: any) {
+      console.warn("Using live data", err);
+      setLoadError(err?.message || 'Unable to load tracker data');
     } finally {
       setLoading(false);
     }
@@ -211,15 +215,29 @@ function TrackerContent() {
           {/* Top 5 Metrics Filtered Dynamically */}
           <MetricsOverview stats={dynamicStats} isLoading={loading} />
 
+          {loadError && (
+            <LoadErrorBanner
+              compact={orders.length > 0}
+              message={loadError}
+              onRetry={() => {
+                if (orders.length === 0) setLoading(true);
+                fetchTrackerData();
+              }}
+              retrying={loading}
+            />
+          )}
+
           {/* Live Dynamic Table Filtered by Date */}
-          <LiveTrackerTable
-            orders={filteredOrders}
-            onOpenNewOrder={() => setIsOrderModalOpen(true)}
-            onSelectInvoice={(order) => setSelectedInvoice(order)}
-            onUpdateStatus={handleUpdateStatus}
-            onDeleteOrder={handleDeleteOrder}
-            isLoading={loading}
-          />
+          {(!loadError || orders.length > 0) && (
+            <LiveTrackerTable
+              orders={filteredOrders}
+              onOpenNewOrder={() => setIsOrderModalOpen(true)}
+              onSelectInvoice={(order) => setSelectedInvoice(order)}
+              onUpdateStatus={handleUpdateStatus}
+              onDeleteOrder={handleDeleteOrder}
+              isLoading={loading}
+            />
+          )}
         </main>
       </div>
 

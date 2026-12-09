@@ -10,6 +10,7 @@ import ProfileModal from '@/components/ProfileModal';
 import DateFilterPills from '@/components/DateFilterPills';
 import DailyDutyScheduleCard from '@/components/DailyDutyScheduleCard';
 import LuxurySelect from '@/components/LuxurySelect';
+import LoadErrorBanner from '@/components/LoadErrorBanner';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
@@ -54,6 +55,7 @@ function UserDashboardContent() {
     const cached = getClientCache<OrderData[]>('orders_list');
     return !cached || cached.length === 0;
   });
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Admin view switcher (only for super_admin and admin)
   const isElevated = user?.role === 'super_admin' || user?.role === 'admin';
@@ -104,38 +106,51 @@ function UserDashboardContent() {
       setLoading(true);
     }
     try {
-      const [ordRes, uRes] = await Promise.all([
-        fetch(`/api/orders?t=${Date.now()}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null),
-        fetch(`/api/users?t=${Date.now()}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null)
+      const [ordResRaw, uResRaw] = await Promise.allSettled([
+        fetch(`/api/orders?t=${Date.now()}`, { cache: 'no-store' }),
+        fetch(`/api/users?t=${Date.now()}`, { cache: 'no-store' })
       ]);
 
-      if (ordRes && ordRes.success && Array.isArray(ordRes.data)) {
-        setOrders(ordRes.data);
-        setClientCache('orders_list', ordRes.data);
+      let ordJson: any = null;
+      if (ordResRaw.status === 'fulfilled') {
+        ordJson = await ordResRaw.value.json().catch(() => null);
+        if (ordResRaw.value.ok && ordJson?.success && Array.isArray(ordJson.data)) {
+          setOrders(ordJson.data);
+          setClientCache('orders_list', ordJson.data);
+          setLoadError(null);
+        } else {
+          setLoadError(ordJson?.error || `Failed to load personal orders (${ordResRaw.value.status})`);
+        }
+      } else {
+        setLoadError(ordResRaw.reason?.message || 'Unable to load personal orders');
       }
 
-      if (uRes && uRes.success && Array.isArray(uRes.data)) {
-        setElevatedMemberList(uRes.data);
-        setClientCache('members_list', uRes.data);
-        const me = uRes.data.find((u: UserRecord) =>
-          (user?.email && u.email.toLowerCase() === user.email.toLowerCase()) ||
-          (user?.uid && u.id === user.uid)
-        );
-        if (me) {
-          updateLocalUserProfile({
-            balance: me.balance !== undefined ? me.balance : 0,
-            totalSpent: me.totalSpent !== undefined ? me.totalSpent : 0,
-            role: me.role,
-            avatar: me.avatar,
-            name: me.name,
-            displayName: me.name,
-            photoURL: me.avatar,
-            username: me.username
-          });
+      if (uResRaw.status === 'fulfilled' && uResRaw.value.ok) {
+        const uRes = await uResRaw.value.json().catch(() => null);
+        if (uRes && uRes.success && Array.isArray(uRes.data)) {
+          setElevatedMemberList(uRes.data);
+          setClientCache('members_list', uRes.data);
+          const me = uRes.data.find((u: UserRecord) =>
+            (user?.email && u.email.toLowerCase() === user.email.toLowerCase()) ||
+            (user?.uid && u.id === user.uid)
+          );
+          if (me) {
+            updateLocalUserProfile({
+              balance: me.balance !== undefined ? me.balance : 0,
+              totalSpent: me.totalSpent !== undefined ? me.totalSpent : 0,
+              role: me.role,
+              avatar: me.avatar,
+              name: me.name,
+              displayName: me.name,
+              photoURL: me.avatar,
+              username: me.username
+            });
+          }
         }
       }
-    } catch (e) {
+    } catch (e: any) {
       console.warn('Error loading orders:', e);
+      setLoadError(e?.message || 'Error loading personal orders');
     } finally {
       setLoading(false);
     }
@@ -543,8 +558,13 @@ function UserDashboardContent() {
                 counts={dateCounts}
               />
 
+              {loadError && orders.length > 0 && (
+                <LoadErrorBanner compact message={loadError} onRetry={() => loadUserData(false)} retrying={loading} />
+              )}
               {loading ? (
                 <LuxuryLoader message="Loading your personal orders..." subMessage="Fetching dynamic ledger" />
+              ) : loadError && orders.length === 0 ? (
+                <LoadErrorBanner message={loadError} onRetry={() => loadUserData(false)} retrying={loading} />
               ) : myOrders.length === 0 ? (
                 <div className="text-center py-12 text-slate-400">
                   <UtensilsCrossed className="w-8 h-8 mx-auto mb-2 text-slate-600" />

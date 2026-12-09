@@ -31,15 +31,18 @@ if (!global.mongooseCache) {
   global.mongooseCache = cached;
 }
 
-const CONNECT_ATTEMPTS = 3;
+const CONNECT_ATTEMPTS = 2;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const opts: mongoose.ConnectOptions = {
   bufferCommands: false,
   maxPoolSize: 10,
-  // Atlas cold starts / serverless instances can take a few seconds to select a server
-  serverSelectionTimeoutMS: 10000,
-  socketTimeoutMS: 45000,
+  // Read from secondaries seamlessly if primary has a transient TLS/network blip
+  readPreference: 'primaryPreferred',
+  connectTimeoutMS: 5000,
+  serverSelectionTimeoutMS: 5000,
+  socketTimeoutMS: 30000,
+  heartbeatFrequencyMS: 10000,
 };
 
 /** Opens (or re-opens) the shared connection, retrying transient failures. */
@@ -50,8 +53,11 @@ async function openConnection(): Promise<typeof mongoose | null> {
       const state = mongoose.connection.readyState;
       if (state === 1) return mongoose;
       if (state === 2) {
-        // Already connecting (initial connect or driver reconnect): wait for it
-        await mongoose.connection.asPromise();
+        // Already connecting (initial connect or driver reconnect): wait for it cleanly
+        await Promise.race([
+          mongoose.connection.asPromise(),
+          sleep(5500),
+        ]);
       } else {
         if (state === 3) await mongoose.disconnect().catch(() => {});
         await mongoose.connect(MONGODB_URI, opts);
@@ -63,7 +69,7 @@ async function openConnection(): Promise<typeof mongoose | null> {
     } catch (err: any) {
       console.warn(`❌ MongoDB connect attempt ${attempt}/${CONNECT_ATTEMPTS} failed:`, err?.message || err);
     }
-    if (attempt < CONNECT_ATTEMPTS) await sleep(400 * attempt);
+    if (attempt < CONNECT_ATTEMPTS) await sleep(250 * attempt);
   }
   return null;
 }
