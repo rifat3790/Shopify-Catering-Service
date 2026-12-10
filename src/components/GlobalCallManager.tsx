@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import IncomingCallDialog from '@/components/IncomingCallDialog';
 import AudioCallModal from '@/components/AudioCallModal';
+import { useLiveRefresh } from '@/lib/liveSync';
 
 export default function GlobalCallManager() {
   const { user } = useAuth();
@@ -16,9 +17,52 @@ export default function GlobalCallManager() {
   const declinedCallIdsRef = useRef<Set<string>>(new Set());
   const incomingCallRef = useRef<any>(null);
   incomingCallRef.current = incomingCall;
+  const inFlightRef = useRef(false);
 
   // If user is currently on /chat, /chat already has its own dedicated handler
   const isChatPage = pathname?.startsWith('/chat');
+
+  const checkIncoming = React.useCallback(async () => {
+    if (!user || isChatPage || isAudioCallOpen || inFlightRef.current) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+
+    inFlightRef.current = true;
+    try {
+      const queryId = user.uid || '';
+      const queryEmail = user.email || '';
+      const res = await fetch(
+        `/api/chat/call?userId=${encodeURIComponent(queryId)}&userEmail=${encodeURIComponent(queryEmail)}&t=${Date.now()}`,
+        { cache: 'no-store' }
+      );
+      const json = await res.json();
+      const session = json?.session;
+
+      if (session && session.status === 'ringing') {
+        if (declinedCallIdsRef.current.has(session.callId)) {
+          if (incomingCallRef.current) setIncomingCall(null);
+          return;
+        }
+        const myId = (user.uid || '').toLowerCase();
+        const myEmail = (user.email || '').toLowerCase();
+        const isCaller =
+          session.callerId?.toLowerCase() === myId ||
+          session.callerId?.toLowerCase() === myEmail ||
+          session.callerEmail?.toLowerCase() === myEmail;
+
+        if (!isCaller) {
+          setIncomingCall(session);
+        }
+      } else {
+        if (incomingCallRef.current) setIncomingCall(null);
+      }
+    } catch (e) {
+    } finally {
+      inFlightRef.current = false;
+    }
+  }, [user, isChatPage, isAudioCallOpen]);
+
+  // Wake up immediately when another user initiates or cancels a call via LiveSync
+  useLiveRefresh(['calls'], checkIncoming, { enabled: Boolean(user && !isChatPage && !isAudioCallOpen) });
 
   useEffect(() => {
     if (!user || isChatPage) {
@@ -26,54 +70,17 @@ export default function GlobalCallManager() {
       return;
     }
 
-    let inFlight = false;
-    let tick = 0;
-    const checkIncoming = async () => {
-      if (isAudioCallOpen || inFlight) return;
-      tick++;
-      // Background tabs poll ~4x less often to save server load
-      if (typeof document !== 'undefined' && document.hidden && tick % 4 !== 0) return;
-
-      inFlight = true;
-      try {
-        const queryId = user.uid || '';
-        const queryEmail = user.email || '';
-        const res = await fetch(
-          `/api/chat/call?userId=${encodeURIComponent(queryId)}&userEmail=${encodeURIComponent(queryEmail)}&t=${Date.now()}`,
-          { cache: 'no-store' }
-        );
-        const json = await res.json();
-        const session = json?.session;
-
-        if (session && session.status === 'ringing') {
-          if (declinedCallIdsRef.current.has(session.callId)) {
-            if (incomingCallRef.current) setIncomingCall(null);
-            return;
-          }
-          const myId = (user.uid || '').toLowerCase();
-          const myEmail = (user.email || '').toLowerCase();
-          const isCaller =
-            session.callerId?.toLowerCase() === myId ||
-            session.callerId?.toLowerCase() === myEmail ||
-            session.callerEmail?.toLowerCase() === myEmail;
-
-          if (!isCaller) {
-            setIncomingCall(session);
-          }
-        } else {
-          if (incomingCallRef.current) setIncomingCall(null);
-        }
-      } catch (e) {
-      } finally {
-        inFlight = false;
-      }
-    };
-
     checkIncoming();
-    const interval = setInterval(checkIncoming, 4000);
-    return () => clearInterval(interval);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.uid, user?.email, isChatPage, isAudioCallOpen]);
+    const interval = setInterval(checkIncoming, 15000);
+    const onVis = () => {
+      if (typeof document !== 'undefined' && !document.hidden) checkIncoming();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [user?.uid, user?.email, isChatPage, isAudioCallOpen, checkIncoming]);
 
   const handleAccept = () => {
     if (!incomingCall) return;

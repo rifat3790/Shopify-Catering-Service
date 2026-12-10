@@ -44,6 +44,8 @@ AuditLogSchema.index({ timestamp: -1 });
 AuditLogSchema.index({ userEmail: 1 });
 AuditLogSchema.index({ path: 1 });
 AuditLogSchema.index({ action: 1 });
+// Automatic 30-day cleanup so audit logs never bloat MongoDB storage as users grow
+AuditLogSchema.index({ createdAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 30 });
 
 export default (typeof mongoose !== 'undefined' && mongoose.models && mongoose.models.AuditLog)
   ? (mongoose.models.AuditLog as mongoose.Model<IAuditLog>)

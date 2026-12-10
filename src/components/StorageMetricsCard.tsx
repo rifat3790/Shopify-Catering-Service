@@ -151,7 +151,10 @@ export default function StorageMetricsCard() {
   useEffect(() => {
     fetchMetrics();
     if (!autoRefresh) return;
-    const interval = setInterval(fetchMetrics, 10000); // 10s live polling
+    const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      fetchMetrics();
+    }, 30000);
     return () => clearInterval(interval);
   }, [autoRefresh]);
 

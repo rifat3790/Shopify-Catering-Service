@@ -14,15 +14,22 @@ export type { LiveTopic, LiveVersions };
  */
 
 const DOC_KEY = 'live_sync_versions';
+const VERSIONS_CACHE_MS = 1000;
 
 // Fallback for when MongoDB is unreachable (single instance / local dev)
-const g = globalThis as unknown as { __liveSyncMem?: LiveVersions };
+const g = globalThis as unknown as {
+  __liveSyncMem?: LiveVersions;
+  __liveSyncReadCache?: { value: LiveVersions; expiresAt: number } | null;
+  __liveSyncInFlight?: Promise<LiveVersions> | null;
+};
 const memVersions: LiveVersions = g.__liveSyncMem || (g.__liveSyncMem = {});
 
 /** Records that data for the given topics changed. Never throws — a write must not fail because of this. */
 export async function markChanged(...topics: LiveTopic[]): Promise<void> {
   const unique = Array.from(new Set(topics)).filter((t) => (LIVE_TOPICS as readonly string[]).includes(t));
   if (unique.length === 0) return;
+
+  g.__liveSyncReadCache = null;
 
   // Monotonic stamp: never goes backwards even if two instances race
   const stamp = Date.now();
@@ -52,8 +59,7 @@ export async function markChanged(...topics: LiveTopic[]): Promise<void> {
   fbSetSetting(DOC_KEY, next).catch(() => {});
 }
 
-/** Current version stamps for every topic. */
-export async function getVersions(): Promise<LiveVersions> {
+async function fetchVersionsFresh(): Promise<LiveVersions> {
   try {
     const conn = await connectToDatabase();
     if (conn && Setting) {
@@ -64,6 +70,7 @@ export async function getVersions(): Promise<LiveVersions> {
         const v = Math.max(Number(value[t]) || 0, memVersions[t] || 0);
         if (v) out[t] = v;
       }
+      g.__liveSyncReadCache = { value: out, expiresAt: Date.now() + VERSIONS_CACHE_MS };
       return out;
     }
   } catch (err) {
@@ -76,5 +83,20 @@ export async function getVersions(): Promise<LiveVersions> {
     const v = Math.max(Number(fbVal[t]) || 0, memVersions[t] || 0);
     if (v) out[t] = v;
   }
+  g.__liveSyncReadCache = { value: out, expiresAt: Date.now() + VERSIONS_CACHE_MS };
   return out;
+}
+
+/** Current version stamps for every topic (coalesced & 1s cached per lambda to absorb polling bursts). */
+export async function getVersions(): Promise<LiveVersions> {
+  const cached = g.__liveSyncReadCache;
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+  if (!g.__liveSyncInFlight) {
+    g.__liveSyncInFlight = fetchVersionsFresh().finally(() => {
+      g.__liveSyncInFlight = null;
+    });
+  }
+  return g.__liveSyncInFlight;
 }

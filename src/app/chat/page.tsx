@@ -11,6 +11,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
 import { UserRecord, ChatMessage, ChatGroup, SUPER_ADMIN_EMAIL } from '@/lib/types';
+import { useLiveRefresh } from '@/lib/liveSync';
 import { 
   MessageSquare, 
   Users, 
@@ -132,29 +133,17 @@ function ChatHubContent() {
   const [togglingBlock, setTogglingBlock] = useState(false);
 
   // Send periodic presence heartbeat (every 15s)
+  // Global presence is maintained by AuthContext; /chat skips redundant 15s polling loops
   useEffect(() => {
     if (!user) return;
-
-    const sendHeartbeat = () => {
-      fetch('/api/users/presence', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: user.uid, email: user.email, isOnline: true }),
-      }).catch(() => {});
-    };
-
-    sendHeartbeat();
-    const interval = setInterval(sendHeartbeat, 15000);
-
     return () => {
-      clearInterval(interval);
       fetch('/api/users/presence', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId: user.uid, email: user.email, isOnline: false }),
       }).catch(() => {});
     };
-  }, [user]);
+  }, [user?.uid, user?.email]);
 
   // Fetch all members and groups
   const loadDirectory = async () => {
@@ -218,9 +207,14 @@ function ChatHubContent() {
     }
   };
 
+  useLiveRefresh(['users'], loadDirectory, { enabled: Boolean(user) });
+
   useEffect(() => {
     loadDirectory();
-    const interval = setInterval(loadDirectory, 5000);
+    const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      loadDirectory();
+    }, 25000);
     return () => clearInterval(interval);
   }, [user]);
 
@@ -275,6 +269,8 @@ function ChatHubContent() {
     }
   };
 
+  useLiveRefresh(['chat'], () => fetchMessages(), { enabled: Boolean(user && (selectedMember || selectedGroup)) });
+
   useEffect(() => {
     msgTargetRef.current = selectedGroup
       ? `/api/chat/messages?groupId=${selectedGroup.id}`
@@ -286,7 +282,7 @@ function ChatHubContent() {
     const msgInterval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return; // pause while tab hidden
       fetchMessages();
-    }, 1500); // 1.5s realtime message sync
+    }, 3000);
     return () => clearInterval(msgInterval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedMember?.id, selectedGroup?.id, user?.uid]);
@@ -302,46 +298,48 @@ function ChatHubContent() {
     scrollToBottom();
   }, [messages, selectedMember, selectedGroup]);
 
-  // Listen for incoming WebRTC calls in real-time
+  const checkIncomingCalls = async () => {
+    if (!user || isAudioCallOpen) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+
+    try {
+      const queryId = user.uid || '';
+      const queryEmail = user.email || '';
+      const res = await fetch(
+        `/api/chat/call?userId=${encodeURIComponent(queryId)}&userEmail=${encodeURIComponent(queryEmail)}&t=${Date.now()}`,
+        { cache: 'no-store' }
+      );
+      const json = await res.json();
+      const session = json?.session;
+
+      if (session && session.status === 'ringing') {
+        if (declinedCallIdsRef.current.has(session.callId)) {
+          if (incomingCallRef.current) setIncomingCall(null);
+          return;
+        }
+        const myId = (user.uid || '').toLowerCase();
+        const myEmail = (user.email || '').toLowerCase();
+        const isCaller =
+          session.callerId?.toLowerCase() === myId ||
+          session.callerId?.toLowerCase() === myEmail ||
+          session.callerEmail?.toLowerCase() === myEmail;
+
+        if (!isCaller) {
+          setIncomingCall(session);
+        }
+      } else {
+        if (incomingCallRef.current) setIncomingCall(null);
+      }
+    } catch (e) {}
+  };
+
+  useLiveRefresh(['calls'], checkIncomingCalls, { enabled: Boolean(user && !isAudioCallOpen) });
+
+  // Listen for incoming WebRTC calls
   useEffect(() => {
     if (!user) return;
-
-    const checkIncomingCalls = async () => {
-      if (isAudioCallOpen) return;
-
-      try {
-        const queryId = user.uid || '';
-        const queryEmail = user.email || '';
-        const res = await fetch(
-          `/api/chat/call?userId=${encodeURIComponent(queryId)}&userEmail=${encodeURIComponent(queryEmail)}&t=${Date.now()}`,
-          { cache: 'no-store' }
-        );
-        const json = await res.json();
-        const session = json?.session;
-
-        if (session && session.status === 'ringing') {
-          if (declinedCallIdsRef.current.has(session.callId)) {
-            if (incomingCallRef.current) setIncomingCall(null);
-            return;
-          }
-          const myId = (user.uid || '').toLowerCase();
-          const myEmail = (user.email || '').toLowerCase();
-          const isCaller =
-            session.callerId?.toLowerCase() === myId ||
-            session.callerId?.toLowerCase() === myEmail ||
-            session.callerEmail?.toLowerCase() === myEmail;
-
-          if (!isCaller) {
-            setIncomingCall(session);
-          }
-        } else {
-          if (incomingCallRef.current) setIncomingCall(null);
-        }
-      } catch (e) {}
-    };
-
     checkIncomingCalls();
-    const callInterval = setInterval(checkIncomingCalls, 2000);
+    const callInterval = setInterval(checkIncomingCalls, 8000);
     return () => clearInterval(callInterval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.uid, user?.email, isAudioCallOpen]);

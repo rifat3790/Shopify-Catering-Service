@@ -1,6 +1,6 @@
 import { connectToDatabase } from './mongodb';
 import Setting from './models/Setting';
-import { fbGetSetting, fbSetSetting } from './firebaseDb';
+import { fbGetSetting } from './firebaseDb';
 
 export interface OrderControlData {
   ordersEnabled: boolean;
@@ -89,7 +89,6 @@ export async function getOrderControl(): Promise<OrderControlData> {
       const doc: any = await Setting.findOne({ key: 'order_control' }).lean();
       if (doc && doc.value) {
         const merged = { ...DEFAULT_ORDER_CONTROL, ...doc.value };
-        fbSetSetting('order_control', merged).catch(() => {});
         return merged;
       }
     }

@@ -3,6 +3,8 @@ import mongoose from 'mongoose';
 import { connectToDatabase } from '@/lib/mongodb';
 import { adminAuth, adminStorage, getFirebaseUsersList } from '@/lib/firebaseAdmin';
 import { getAllUsers, getAllOrders } from '@/lib/dataStore';
+import User from '@/lib/models/User';
+import Order from '@/lib/models/Order';
 import { cloudBackupService } from '@/lib/cloudBackupService';
 import { getFirebaseDbStatus } from '@/lib/firebaseDb';
 
@@ -73,17 +75,40 @@ export async function GET() {
     const fbUsedPercent = Number(((fbUsedBytes / FIREBASE_LIMIT_BYTES) * 100).toFixed(4));
     const fbFreePercent = Number((100 - fbUsedPercent).toFixed(2));
 
-    // 3. User & Financial Aggregates
-    const [allUsers, allOrders] = await Promise.all([
-      getAllUsers().catch(() => []),
-      getAllOrders().catch(() => [])
-    ]);
+    // 3. User & Financial Aggregates (projection-only so polling never downloads avatars or full orders)
+    let userFinancialRows: Array<{ balance?: number; totalSpent?: number; currentDue?: number }> = [];
+    let totalOrdersCount = 0;
+
+    if (db && User && Order) {
+      const [uDocs, oCount] = await Promise.all([
+        User.find().select('balance totalSpent currentDue').lean().catch(() => null),
+        Order.countDocuments().catch(() => null),
+      ]);
+      if (Array.isArray(uDocs) && typeof oCount === 'number') {
+        userFinancialRows = uDocs as any[];
+        totalOrdersCount = oCount;
+      } else {
+        const [allUsers, allOrders] = await Promise.all([
+          getAllUsers().catch(() => []),
+          getAllOrders().catch(() => []),
+        ]);
+        userFinancialRows = allUsers;
+        totalOrdersCount = allOrders.length;
+      }
+    } else {
+      const [allUsers, allOrders] = await Promise.all([
+        getAllUsers().catch(() => []),
+        getAllOrders().catch(() => []),
+      ]);
+      userFinancialRows = allUsers;
+      totalOrdersCount = allOrders.length;
+    }
 
     let totalMemberBalance = 0;
     let totalLifetimeSpent = 0;
     let totalCurrentDue = 0;
 
-    for (const u of (allUsers as any[])) {
+    for (const u of userFinancialRows) {
       totalMemberBalance += Number(u.balance) || 0;
       totalLifetimeSpent += Number(u.totalSpent) || 0;
       totalCurrentDue += Number(u.currentDue) || 0;
@@ -134,14 +159,14 @@ export async function GET() {
         freeFormatted: `${fbFreeGB} GB`,
         usedPercent: fbUsedPercent,
         freePercent: fbFreePercent,
-        totalAuthUsers: allUsers.length,
+        totalAuthUsers: userFinancialRows.length,
       },
       financials: {
         totalMemberBalance,
         totalLifetimeSpent,
         totalCurrentDue,
-        totalOrdersCount: allOrders.length,
-        totalActiveUsers: allUsers.length,
+        totalOrdersCount,
+        totalActiveUsers: userFinancialRows.length,
       },
       failover: {
         backupStatus: cloudBackupService.getStatus(),

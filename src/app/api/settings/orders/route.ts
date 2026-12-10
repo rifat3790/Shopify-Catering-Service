@@ -22,7 +22,6 @@ export async function GET() {
       if (doc && doc.value) {
         currentSettings = { ...DEFAULT_SETTINGS, ...doc.value };
         source = 'mongodb';
-        fbSetSetting('order_control', currentSettings).catch(() => {});
       }
     }
 

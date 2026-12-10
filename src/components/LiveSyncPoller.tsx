@@ -5,7 +5,8 @@ import '@/lib/fetchRetry'; // installs GET retry before any page fetches
 import { emitLiveChange } from '@/lib/liveSync';
 import { LIVE_TOPICS, LiveTopic, LiveVersions } from '@/lib/liveTopics';
 
-const VISIBLE_INTERVAL_MS = 8000;
+const VISIBLE_INTERVAL_MS = 10000;
+const VISIBLE_JITTER_MS = 2000;
 const POKE_CHANNEL = 'sc-live-sync-poke';
 
 // Write requests that never change shared catering data (heartbeats, signalling, audit/push, scheduler pings)
@@ -103,7 +104,7 @@ export default function LiveSyncPoller() {
         // network hiccup — try again on the next tick
       } finally {
         inFlight = false;
-        schedule(VISIBLE_INTERVAL_MS);
+        schedule(VISIBLE_INTERVAL_MS + Math.floor(Math.random() * VISIBLE_JITTER_MS));
       }
     };
 

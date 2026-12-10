@@ -29,7 +29,7 @@ import {
 } from './types';
 import { markChanged } from './liveSyncServer';
 import { runAfterResponse } from './runAfterResponse';
-import { filterOrdersByDate, calculateStatsFromOrders, DateFilterType } from './dateFilterUtils';
+import { filterOrdersByDate, getDateFilterRange, calculateStatsFromOrders, DateFilterType } from './dateFilterUtils';
 import {
   FB_COLLECTIONS,
   fbBatchUpsert,
@@ -230,29 +230,59 @@ async function _getAllUsersUncached(): Promise<UserRecord[]> {
     const conn = await connectToDatabase();
     if (!conn) throw new DatabaseUnavailableError();
 
-    // Fetch tombstones, users, and lean order financials in ONE parallel MongoDB round-trip
+    // Fetch tombstones, users, and aggregated per-customer order financials in ONE parallel MongoDB round-trip
     const [delDoc, rawDocs, rawOrderStats] = await Promise.all([
       Setting ? Setting.findOne({ key: 'deleted_users' }).lean().catch(() => null) : Promise.resolve(null),
       User ? User.find().sort({ createdAt: -1 }).lean() : Promise.resolve([]),
       Order
-        ? Order.find({ status: { $ne: 'Cancelled' } })
-            .select('customerEmail userId customerName totalBill paidAmount changeDue status')
-            .lean()
-            .catch(() => null)
+        ? Order.aggregate([
+            { $match: { status: { $ne: 'Cancelled' } } },
+            {
+              $group: {
+                _id: {
+                  mail: { $toLower: { $trim: { input: { $ifNull: ['$customerEmail', ''] } } } },
+                  uid: { $toLower: { $trim: { input: { $ifNull: ['$userId', ''] } } } },
+                  name: { $toLower: { $trim: { input: { $ifNull: ['$customerName', ''] } } } },
+                },
+                totalSpent: { $sum: { $ifNull: ['$totalBill', 0] } },
+                due: {
+                  $sum: {
+                    $cond: [
+                      {
+                        $or: [
+                          { $in: ['$status', ['Due', 'Partial']] },
+                          { $lt: [{ $ifNull: ['$changeDue', 0] }, 0] },
+                        ],
+                      },
+                      {
+                        $max: [
+                          0,
+                          {
+                            $subtract: [
+                              { $ifNull: ['$totalBill', 0] },
+                              { $ifNull: ['$paidAmount', 0] },
+                            ],
+                          },
+                        ],
+                      },
+                      0,
+                    ],
+                  },
+                },
+              },
+            },
+          ]).catch(() => null)
         : Promise.resolve(null),
     ]);
 
     if (Array.isArray(rawOrderStats)) {
       orderStatsOk = true;
-      for (const o of rawOrderStats as any[]) {
-        const mail = (o.customerEmail || '').toLowerCase().trim();
-        const uid = (o.userId || '').toLowerCase().trim();
-        const name = (o.customerName || '').toLowerCase().trim();
-        const bill = Number(o.totalBill) || 0;
-        const isDue = o.status === 'Due' || o.status === 'Partial' || Number(o.changeDue) < 0;
-        const due = isDue ? Math.max(0, bill - (Number(o.paidAmount) || 0)) : 0;
+      for (const row of rawOrderStats as any[]) {
+        const kObj = row._id || {};
+        const bill = Number(row.totalSpent) || 0;
+        const due = Number(row.due) || 0;
 
-        const keys = [mail, uid, name].filter(Boolean);
+        const keys = [kObj.mail, kObj.uid, kObj.name].filter(Boolean);
         for (const k of keys) {
           const current = orderStatsMap.get(k) || { totalSpent: 0, currentDue: 0 };
           current.totalSpent += bill;
@@ -496,10 +526,20 @@ async function _getAllUsersUncached(): Promise<UserRecord[]> {
   return finalized;
 }
 
-// Presence & Heartbeat update
+// Presence & Heartbeat update (throttled per instance to avoid redundant focus/visibility burst writes)
+const presenceWriteAt = new Map<string, number>();
+
 export async function updateUserPresence(idOrEmail: string, isOnline: boolean = true): Promise<void> {
   const search = idOrEmail.toLowerCase().trim();
-  const now = new Date();
+  const nowMs = Date.now();
+  const lastWritten = presenceWriteAt.get(search) || 0;
+  if (isOnline && nowMs - lastWritten < 25000) {
+    return;
+  }
+  presenceWriteAt.set(search, nowMs);
+  if (presenceWriteAt.size > 500) presenceWriteAt.clear();
+
+  const now = new Date(nowMs);
 
   try {
     await connectToDatabase();
@@ -528,6 +568,9 @@ export async function updateUserProfile(
   fallbackEmail?: string
 ): Promise<UserRecord | null> {
   invalidateUsersCache();
+  if (typeof updates.avatar === 'string' && updates.avatar.startsWith('data:') && updates.avatar.length > 150000) {
+    throw new Error('Profile photo is too large. Please upload a smaller image.');
+  }
   if (updates.username) {
     let un = updates.username.trim();
     if (!un.startsWith('@')) un = '@' + un;
@@ -671,6 +714,7 @@ export async function syncUser(userData: {
       }
 
       let doc = existingDoc;
+      let shouldMirrorFb = false;
       if (!doc) {
         // Create new real authenticated user in MongoDB
         doc = await User.create({
@@ -685,6 +729,7 @@ export async function syncUser(userData: {
           department: isSuper ? 'Super Admin & Executive' : 'Shopify Member',
           avatar: userData.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(userData.name || 'User')}&background=047857&color=fff`,
         });
+        shouldMirrorFb = true;
         // New member: let open admin screens show them live
         await markChanged('users');
       } else {
@@ -709,6 +754,7 @@ export async function syncUser(userData: {
         }
         if (changed) {
           await doc.save();
+          shouldMirrorFb = true;
         }
       }
 
@@ -739,7 +785,9 @@ export async function syncUser(userData: {
         usersCache = [finalized, ...usersCache];
       }
 
-      fbMirrorUser(finalized).catch(() => {});
+      if (shouldMirrorFb) {
+        runAfterResponse(() => fbMirrorUser(finalized));
+      }
       return finalized;
     }
   } catch (err) {
@@ -1431,6 +1479,120 @@ export async function updateUserDue(
 }
 
 // Order Management APIs
+const escapeRegexStr = (s: string) => s.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+
+function mapOrderDoc(d: any): OrderData {
+  let avatar = d.customerAvatar;
+  let mail = d.customerEmail;
+  if ((!avatar || !mail) && d.customerName) {
+    const u = usersCache.find(usr =>
+      (d.customerEmail && usr.email.toLowerCase() === d.customerEmail.toLowerCase()) ||
+      usr.name.toLowerCase() === d.customerName.toLowerCase()
+    );
+    if (u) {
+      if (!avatar) avatar = u.avatar;
+      if (!mail) mail = u.email;
+    }
+  }
+  if (!avatar && d.customerName) {
+    avatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(d.customerName)}&background=047857&color=fff`;
+  }
+  return {
+    ...d,
+    customerAvatar: avatar,
+    customerEmail: mail || '',
+    _id: d._id.toString(),
+    orderDate: d.orderDate?.toISOString?.() || new Date().toISOString(),
+    lastEditedAt: d.lastEditedAt?.toISOString?.() || d.lastEditedAt || undefined,
+    createdAt: d.createdAt?.toISOString?.() || new Date().toISOString(),
+  } as unknown as OrderData;
+}
+
+function applyOrderFiltersInMemory(
+  list: OrderData[],
+  filters: { userEmail?: string; status?: string; dateFilter?: DateFilterType }
+): OrderData[] {
+  let orders = list;
+  const userEmail = filters.userEmail?.toLowerCase().trim() || '';
+  if (userEmail) {
+    orders = orders.filter(o =>
+      (o.customerEmail && o.customerEmail.toLowerCase().trim() === userEmail) ||
+      (o.customerName && o.customerName.toLowerCase().trim() === userEmail)
+    );
+  }
+  if (filters.status && filters.status !== 'All') {
+    orders = orders.filter(o => o.status === filters.status);
+  }
+  if (filters.dateFilter) {
+    orders = filterOrdersByDate(orders, filters.dateFilter);
+  }
+  return orders;
+}
+
+/**
+ * Fetches orders filtered by user, status, and/or date range directly in MongoDB when possible,
+ * so multi-user views (?userEmail=..., ?dateFilter=today) don't transfer all historical orders on every request.
+ */
+export async function getFilteredOrders(filters: {
+  userEmail?: string;
+  status?: string;
+  dateFilter?: DateFilterType;
+}): Promise<OrderData[]> {
+  const userEmail = filters.userEmail?.trim() || '';
+  const status = filters.status?.trim() || '';
+  const dateFilter = filters.dateFilter;
+  const hasNarrowing =
+    Boolean(userEmail) ||
+    Boolean(status && status !== 'All') ||
+    Boolean(dateFilter && dateFilter !== 'lifetime');
+
+  if (!hasNarrowing) {
+    return getAllOrders();
+  }
+
+  try {
+    const db = await connectToDatabase();
+    if (db && Order) {
+      const andClauses: any[] = [];
+      if (userEmail) {
+        const cleanLower = userEmail.toLowerCase();
+        const exactNameRe = new RegExp(`^${escapeRegexStr(userEmail)}$`, 'i');
+        andClauses.push({
+          $or: [
+            { customerEmail: cleanLower },
+            { customerEmail: exactNameRe },
+            { customerName: exactNameRe },
+          ],
+        });
+      }
+      if (status && status !== 'All') {
+        andClauses.push({ status });
+      }
+      if (dateFilter && dateFilter !== 'lifetime') {
+        const range = getDateFilterRange(dateFilter);
+        if (range) {
+          andClauses.push({
+            $or: [
+              { orderDate: { $gte: range.start, $lte: range.end } },
+              { orderDate: { $exists: false }, createdAt: { $gte: range.start, $lte: range.end } },
+            ],
+          });
+        }
+      }
+      const mongoQuery = andClauses.length === 1 ? andClauses[0] : { $and: andClauses };
+      const docs = await Order.find(mongoQuery).sort({ createdAt: -1 }).lean();
+      _lastOrdersSource = 'mongodb';
+      cloudBackupService.setMongoHealthy(true);
+      return docs.map(mapOrderDoc);
+    }
+  } catch (err: any) {
+    console.warn('MongoDB getFilteredOrders fallback to getAllOrders:', err?.message || err);
+  }
+
+  const all = await getAllOrders();
+  return applyOrderFiltersInMemory(all, filters);
+}
+
 export async function getAllOrders(): Promise<OrderData[]> {
   if (inFlightOrdersPromise) {
     return inFlightOrdersPromise;
@@ -1452,32 +1614,7 @@ async function _getAllOrdersUncached(): Promise<OrderData[]> {
       try {
         if (Order) {
           const docs = await Order.find().sort({ createdAt: -1 }).lean();
-          const mapped = docs.map((d: any) => {
-            let avatar = d.customerAvatar;
-            let mail = d.customerEmail;
-            if ((!avatar || !mail) && d.customerName) {
-              const u = usersCache.find(usr => 
-                (d.customerEmail && usr.email.toLowerCase() === d.customerEmail.toLowerCase()) ||
-                usr.name.toLowerCase() === d.customerName.toLowerCase()
-              );
-              if (u) {
-                if (!avatar) avatar = u.avatar;
-                if (!mail) mail = u.email;
-              }
-            }
-            if (!avatar && d.customerName) {
-              avatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(d.customerName)}&background=047857&color=fff`;
-            }
-            return {
-              ...d,
-              customerAvatar: avatar,
-              customerEmail: mail || '',
-              _id: d._id.toString(),
-              orderDate: d.orderDate?.toISOString?.() || new Date().toISOString(),
-              lastEditedAt: d.lastEditedAt?.toISOString?.() || d.lastEditedAt || undefined,
-              createdAt: d.createdAt?.toISOString?.() || new Date().toISOString(),
-            } as unknown as OrderData;
-          });
+          const mapped = docs.map(mapOrderDoc);
           ordersCache = mapped;
           cachedOrdersResult = mapped;
           _lastOrdersSource = 'mongodb';
@@ -1522,7 +1659,6 @@ async function _getAllOrdersUncached(): Promise<OrderData[]> {
 }
 
 // ---------- Order helpers ----------
-const escapeRegexStr = (s: string) => s.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
 
 function bdDateStringOf(d: Date = new Date()): string {
   try {
@@ -2241,8 +2377,17 @@ export async function getStatsSummary(dateFilter?: DateFilterType) {
   try {
     const db = await connectToDatabase();
     if (db && Order && User) {
+      const range = dateFilter ? getDateFilterRange(dateFilter) : null;
+      const orderFilter = range
+        ? {
+            $or: [
+              { orderDate: { $gte: range.start, $lte: range.end } },
+              { orderDate: { $exists: false }, createdAt: { $gte: range.start, $lte: range.end } },
+            ],
+          }
+        : {};
       const [orderDocs, userDocs] = await Promise.all([
-        Order.find().select('totalBill paidAmount changeDue status orderDate dateString createdAt').lean(),
+        Order.find(orderFilter).select('totalBill paidAmount changeDue status orderDate dateString createdAt').lean(),
         User.find().select('balance').lean(),
       ]);
       orders = (orderDocs as any[]).map((d) => ({
@@ -2290,10 +2435,30 @@ export async function getChatMessages(query: {
       if (query.groupId) {
         filter = { groupId: query.groupId };
       } else if (query.userId1 && query.userId2) {
-        // Resolve all possible identifiers for user 1 and user 2 so messages are never missed
-        const allUsers = usersCache.length > 0 ? usersCache : await getAllUsers();
-        const u1 = allUsers.find(u => u.id === query.userId1 || u.email.toLowerCase() === query.userId1?.toLowerCase());
-        const u2 = allUsers.find(u => u.id === query.userId2 || u.email.toLowerCase() === query.userId2?.toLowerCase());
+        // Resolve participant identifiers with a single lightweight projection instead of scanning all users & orders
+        const q1Lower = query.userId1.toLowerCase();
+        const q2Lower = query.userId2.toLowerCase();
+        let u1 = usersCache.find(u => u.id === query.userId1 || u.email.toLowerCase() === q1Lower);
+        let u2 = usersCache.find(u => u.id === query.userId2 || u.email.toLowerCase() === q2Lower);
+
+        if ((!u1 || !u2) && User) {
+          const lightUsers: any[] = await User.find({
+            $or: [
+              { uid: { $in: [query.userId1, query.userId2] } },
+              { email: { $in: [q1Lower, q2Lower] } },
+              ...(/^[0-9a-fA-F]{24}$/.test(query.userId1) ? [{ _id: query.userId1 }] : []),
+              ...(/^[0-9a-fA-F]{24}$/.test(query.userId2) ? [{ _id: query.userId2 }] : []),
+            ],
+          })
+            .select('_id uid email')
+            .lean()
+            .catch(() => []);
+          for (const d of lightUsers) {
+            const mapped = { id: d.uid || d._id?.toString(), email: d.email || '' };
+            if (!u1 && (mapped.id === query.userId1 || mapped.email.toLowerCase() === q1Lower)) u1 = mapped as any;
+            if (!u2 && (mapped.id === query.userId2 || mapped.email.toLowerCase() === q2Lower)) u2 = mapped as any;
+          }
+        }
 
         const u1List = Array.from(new Set([query.userId1, u1?.id, u1?.email].filter(Boolean))) as string[];
         const u2List = Array.from(new Set([query.userId2, u2?.id, u2?.email].filter(Boolean))) as string[];
@@ -2376,17 +2541,37 @@ export async function sendChatMessage(data: {
   groupId?: string;
   text: string;
 }): Promise<ChatMessage> {
-  // Check if either sender or receiver is blocked in 1-on-1 chat
+  // Check if either sender or receiver is blocked in 1-on-1 chat (lightweight 2-user lookup)
   if (data.receiverId) {
-    const allUsers = await getAllUsers();
-    const sender = allUsers.find(u => u.id === data.senderId);
-    const receiver = allUsers.find(u => u.id === data.receiverId);
-    
-    if (sender?.blockedUsers?.includes(data.receiverId)) {
-      throw new Error("You have blocked this member. Unblock to send messages.");
-    }
-    if (receiver?.blockedUsers?.includes(data.senderId)) {
-      throw new Error("You cannot send messages to this member as you are blocked.");
+    try {
+      const db = await connectToDatabase();
+      if (db && User) {
+        const sLower = data.senderId.toLowerCase();
+        const rLower = data.receiverId.toLowerCase();
+        const participants: any[] = await User.find({
+          $or: [
+            { uid: { $in: [data.senderId, data.receiverId] } },
+            { email: { $in: [sLower, rLower] } },
+            ...(/^[0-9a-fA-F]{24}$/.test(data.senderId) ? [{ _id: data.senderId }] : []),
+            ...(/^[0-9a-fA-F]{24}$/.test(data.receiverId) ? [{ _id: data.receiverId }] : []),
+          ],
+        })
+          .select('_id uid email blockedUsers')
+          .lean();
+        const matchUser = (doc: any, rawId: string) =>
+          doc.uid === rawId || doc._id?.toString() === rawId || (doc.email && doc.email.toLowerCase() === rawId.toLowerCase());
+        const sender = participants.find((u) => matchUser(u, data.senderId));
+        const receiver = participants.find((u) => matchUser(u, data.receiverId!));
+
+        if (sender?.blockedUsers?.includes(data.receiverId)) {
+          throw new Error("You have blocked this member. Unblock to send messages.");
+        }
+        if (receiver?.blockedUsers?.includes(data.senderId)) {
+          throw new Error("You cannot send messages to this member as you are blocked.");
+        }
+      }
+    } catch (err: any) {
+      if (err?.message?.includes('blocked')) throw err;
     }
   }
 
@@ -2424,6 +2609,7 @@ export async function sendChatMessage(data: {
   }
 
   fbUpsertDoc(FB_COLLECTIONS.messages, newMsg.id, newMsg).catch(() => {});
+  runAfterResponse(() => markChanged('chat'));
   return newMsg;
 }
 
@@ -2861,6 +3047,7 @@ export async function initiateCallSession(data: {
     }
   } catch (e) {}
 
+  runAfterResponse(() => markChanged('calls'));
   return session;
 }
 
@@ -2928,23 +3115,79 @@ export async function getCallSessionForUser(
     return null;
   }
 
-  // Incoming call listener mode: build user identifier set
+  // Incoming call listener mode: check active call documents FIRST so idle polling does ZERO user/order scans!
+  const ringingSessions: ActiveCallSession[] = [];
+  let mongoQueried = false;
+  try {
+    await connectToDatabase();
+    if (Setting) {
+      mongoQueried = true;
+      const docs = await Setting.find({ key: { $regex: '^call_' } }).lean();
+      for (const d of docs) {
+        const val: ActiveCallSession = (d as any).value;
+        if (!val) continue;
+        if (isCallSessionExpired(val, now)) {
+          Setting.deleteOne({ _id: (d as any)._id }).catch(() => {});
+          activeCallSessions.delete(val.callId);
+          continue;
+        }
+        activeCallSessions.set(val.callId, val);
+        if (val.status === 'ringing') {
+          ringingSessions.push(val);
+        }
+      }
+    }
+  } catch (e) {}
+
+  if (!mongoQueried) {
+    for (const [id, session] of activeCallSessions.entries()) {
+      if (isCallSessionExpired(session, now)) {
+        activeCallSessions.delete(id);
+        continue;
+      }
+      if (session.status === 'ringing') {
+        ringingSessions.push(session);
+      }
+    }
+  }
+
+  if (ringingSessions.length === 0) {
+    return null;
+  }
+
+  // Only when a call is actively ringing do we resolve the user's aliases via a single projection-only lookup
   const idSet = new Set<string>();
   if (userId) idSet.add(userId.toLowerCase());
   if (userEmail) idSet.add(userEmail.toLowerCase());
 
-  try {
-    const allUsers = await getAllUsers();
-    const match = allUsers.find(u =>
-      (userId && (u.id === userId || (u as any).uid === userId || u.email?.toLowerCase() === userId.toLowerCase())) ||
-      (userEmail && (u.email?.toLowerCase() === userEmail.toLowerCase() || u.id === userEmail || (u as any).uid === userEmail))
-    );
-    if (match) {
-      if (match.id) idSet.add(match.id.toLowerCase());
-      if ((match as any).uid) idSet.add(String((match as any).uid).toLowerCase());
-      if (match.email) idSet.add(match.email.toLowerCase());
-    }
-  } catch (e) {}
+  const cachedMatch = usersCache.find(u =>
+    (userId && (u.id === userId || u.email?.toLowerCase() === userId.toLowerCase())) ||
+    (userEmail && (u.email?.toLowerCase() === userEmail.toLowerCase() || u.id === userEmail))
+  );
+  if (cachedMatch) {
+    if (cachedMatch.id) idSet.add(cachedMatch.id.toLowerCase());
+    if (cachedMatch.email) idSet.add(cachedMatch.email.toLowerCase());
+  } else if (User && (userId || userEmail)) {
+    try {
+      const orConds: any[] = [];
+      if (userId) {
+        orConds.push({ uid: userId });
+        if (/^[0-9a-fA-F]{24}$/.test(userId)) orConds.push({ _id: userId });
+        if (userId.includes('@')) orConds.push({ email: userId.toLowerCase() });
+      }
+      if (userEmail) {
+        orConds.push({ email: userEmail.toLowerCase() });
+      }
+      if (orConds.length > 0) {
+        const uDoc: any = await User.findOne({ $or: orConds }).select('_id uid email').lean();
+        if (uDoc) {
+          if (uDoc._id) idSet.add(uDoc._id.toString().toLowerCase());
+          if (uDoc.uid) idSet.add(String(uDoc.uid).toLowerCase());
+          if (uDoc.email) idSet.add(String(uDoc.email).toLowerCase());
+        }
+      }
+    } catch {}
+  }
 
   const matchesId = (id?: string) => (id ? idSet.has(id.toLowerCase()) : false);
   const matchesIncomingSession = (session: ActiveCallSession): boolean => {
@@ -2958,45 +3201,15 @@ export async function getCallSessionForUser(
     return false;
   };
 
-  // Query MongoDB first so cross-instance state on Vercel is always authoritative
-  try {
-    await connectToDatabase();
-    if (Setting) {
-      const docs = await Setting.find({ key: { $regex: '^call_' } }).lean();
-      let latestMatch: ActiveCallSession | null = null;
-      for (const d of docs) {
-        const val: ActiveCallSession = (d as any).value;
-        if (!val) continue;
-        if (isCallSessionExpired(val, now)) {
-          Setting.deleteOne({ _id: (d as any)._id }).catch(() => {});
-          activeCallSessions.delete(val.callId);
-          continue;
-        }
-        activeCallSessions.set(val.callId, val);
-        if (matchesIncomingSession(val)) {
-          if (!latestMatch || val.createdAt > latestMatch.createdAt) {
-            latestMatch = val;
-          }
-        }
-      }
-      if (latestMatch) return latestMatch;
-    }
-  } catch (e) {}
-
-  // In-memory fallback
-  let memMatch: ActiveCallSession | null = null;
-  for (const [id, session] of activeCallSessions.entries()) {
-    if (isCallSessionExpired(session, now)) {
-      activeCallSessions.delete(id);
-      continue;
-    }
-    if (matchesIncomingSession(session)) {
-      if (!memMatch || session.createdAt > memMatch.createdAt) {
-        memMatch = session;
+  let latestMatch: ActiveCallSession | null = null;
+  for (const val of ringingSessions) {
+    if (matchesIncomingSession(val)) {
+      if (!latestMatch || val.createdAt > latestMatch.createdAt) {
+        latestMatch = val;
       }
     }
   }
-  return memMatch;
+  return latestMatch;
 }
 
 export async function updateCallSignal(callId: string, updates: {
@@ -3094,6 +3307,10 @@ export async function updateCallSignal(callId: string, updates: {
       }
     }
   } catch (e) {}
+
+  if (updates.status) {
+    runAfterResponse(() => markChanged('calls'));
+  }
 
   return session;
 }
@@ -3605,9 +3822,11 @@ const auditLogsCache: UserAuditLog[] = [];
 
 export async function recordAuditLog(log: Omit<UserAuditLog, 'id'>): Promise<UserAuditLog> {
   const now = new Date();
+  const rawAvatar = typeof log.userAvatar === 'string' ? log.userAvatar : '';
   const entry: UserAuditLog = {
     id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
     ...log,
+    userAvatar: rawAvatar.startsWith('data:') ? '' : rawAvatar,
     timestamp: log.timestamp || now.toISOString(),
   };
 

@@ -9,6 +9,8 @@ export const LIVE_TOPICS = [
   'telegram',
   'audit',
   'notifications',
+  'calls',
+  'chat',
 ] as const;
 
 export type LiveTopic = (typeof LIVE_TOPICS)[number];

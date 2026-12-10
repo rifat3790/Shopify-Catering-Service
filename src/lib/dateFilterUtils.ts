@@ -22,61 +22,56 @@ export function getBangladeshTodayDateString(): string {
   }
 }
 
-export function filterOrdersByDate<T extends { orderDate?: string | Date; createdAt?: string | Date }>(
-  items: T[],
-  filter: DateFilterType
-): T[] {
-  if (filter === 'lifetime') {
-    return items;
-  }
+/** Returns the Bangladesh-timezone [start, end] Date window for a filter, or null for 'lifetime'. */
+export function getDateFilterRange(filter: DateFilterType): { start: Date; end: Date } | null {
+  if (filter === 'lifetime') return null;
 
-  // All boundaries are computed in Bangladesh time (UTC+6), independent of the device/server timezone
   const DAY_MS = 24 * 60 * 60 * 1000;
-  const bdToday = getBangladeshTodayDateString(); // YYYY-MM-DD
+  const bdToday = getBangladeshTodayDateString();
   const [bdY, bdM, bdD] = bdToday.split('-').map(Number);
 
-  // Start of today (00:00:00.000 BDT)
   const startOfToday = new Date(`${bdToday}T00:00:00+06:00`);
-  // End of today (23:59:59.999 BDT)
   const endOfToday = new Date(startOfToday.getTime() + DAY_MS - 1);
-
-  // Start of yesterday
-  const startOfYesterday = new Date(startOfToday.getTime() - 24 * 60 * 60 * 1000);
-  const endOfYesterday = new Date(endOfToday.getTime() - 24 * 60 * 60 * 1000);
-
-  // 7 days ago
-  const sevenDaysAgo = new Date(startOfToday.getTime() - 6 * 24 * 60 * 60 * 1000);
-
-  // 30 days ago
-  const thirtyDaysAgo = new Date(startOfToday.getTime() - 29 * 24 * 60 * 60 * 1000);
-
-  // 1 year ago
+  const startOfYesterday = new Date(startOfToday.getTime() - DAY_MS);
+  const endOfYesterday = new Date(endOfToday.getTime() - DAY_MS);
+  const sevenDaysAgo = new Date(startOfToday.getTime() - 6 * DAY_MS);
+  const thirtyDaysAgo = new Date(startOfToday.getTime() - 29 * DAY_MS);
   const oneYearAgo = new Date(
     `${bdY - 1}-${String(bdM).padStart(2, '0')}-${String(bdD).padStart(2, '0')}T00:00:00+06:00`
   );
 
+  switch (filter) {
+    case 'today':
+      return { start: startOfToday, end: endOfToday };
+    case 'yesterday':
+      return { start: startOfYesterday, end: endOfYesterday };
+    case '7days':
+      return { start: sevenDaysAgo, end: endOfToday };
+    case '30days':
+      return { start: thirtyDaysAgo, end: endOfToday };
+    case '1year':
+      return { start: oneYearAgo, end: endOfToday };
+    default:
+      return null;
+  }
+}
+
+export function filterOrdersByDate<T extends { orderDate?: string | Date; createdAt?: string | Date }>(
+  items: T[],
+  filter: DateFilterType
+): T[] {
+  const range = getDateFilterRange(filter);
+  if (!range) return items;
+
+  const startMs = range.start.getTime();
+  const endMs = range.end.getTime();
+
   return items.filter((item) => {
     const rawDate = item.orderDate || item.createdAt;
     if (!rawDate) return false;
-    const itemDate = new Date(rawDate);
-    const itemTime = itemDate.getTime();
-
+    const itemTime = new Date(rawDate).getTime();
     if (isNaN(itemTime)) return false;
-
-    switch (filter) {
-      case 'today':
-        return itemTime >= startOfToday.getTime() && itemTime <= endOfToday.getTime();
-      case 'yesterday':
-        return itemTime >= startOfYesterday.getTime() && itemTime <= endOfYesterday.getTime();
-      case '7days':
-        return itemTime >= sevenDaysAgo.getTime() && itemTime <= endOfToday.getTime();
-      case '30days':
-        return itemTime >= thirtyDaysAgo.getTime() && itemTime <= endOfToday.getTime();
-      case '1year':
-        return itemTime >= oneYearAgo.getTime() && itemTime <= endOfToday.getTime();
-      default:
-        return true;
-    }
+    return itemTime >= startMs && itemTime <= endMs;
   });
 }
 

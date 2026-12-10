@@ -124,7 +124,9 @@ export function useLiveRefresh(
       });
       if (!hit) return;
       if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(run, 250);
+      // Random stagger prevents all open user browsers from stampeding the API simultaneously
+      const jitter = 250 + Math.floor(Math.random() * 450);
+      debounceTimer = setTimeout(run, jitter);
       if (settleMs > 0) {
         if (settleTimer) clearTimeout(settleTimer);
         settleTimer = setTimeout(run, settleMs);

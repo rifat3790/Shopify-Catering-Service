@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { getAllOrders, createOrder, updateOrder, deleteOrder, getLastOrdersSource } from '@/lib/dataStore';
-import { filterOrdersByDate, DateFilterType } from '@/lib/dateFilterUtils';
+import { getFilteredOrders, createOrder, updateOrder, deleteOrder, getLastOrdersSource } from '@/lib/dataStore';
+import { DateFilterType } from '@/lib/dateFilterUtils';
 import { authorizeOrderCreate, authorizeOrderModify, stripPrivilegedOrderFields, resolveEditorMetadata } from '@/lib/orderAccess';
 import { markChanged } from '@/lib/liveSyncServer';
 import { runAfterResponse } from '@/lib/runAfterResponse';
@@ -13,18 +13,10 @@ export async function GET(request: Request) {
     const status = searchParams.get('status') || '';
     const userEmail = searchParams.get('userEmail')?.toLowerCase().trim() || '';
     const dateFilter = (searchParams.get('dateFilter') || '') as DateFilterType;
-    
-    let orders = await getAllOrders();
 
-    // 1. Strict Personal User Filter if requested
-    if (userEmail) {
-      orders = orders.filter(o => 
-        (o.customerEmail && o.customerEmail.toLowerCase().trim() === userEmail) ||
-        (o.customerName && o.customerName.toLowerCase().trim() === userEmail)
-      );
-    }
-    
-    // 2. Search query filter
+    let orders = await getFilteredOrders({ userEmail, status, dateFilter });
+
+    // Search query filter
     if (search) {
       orders = orders.filter(
         o =>
@@ -33,16 +25,6 @@ export async function GET(request: Request) {
           (o.orderNumber && o.orderNumber.toLowerCase().includes(search)) ||
           (o.customerPhone && o.customerPhone.toLowerCase().includes(search))
       );
-    }
-
-    // 3. Status filter
-    if (status && status !== 'All') {
-      orders = orders.filter(o => o.status === status);
-    }
-
-    // 4. Date period filter
-    if (dateFilter) {
-      orders = filterOrdersByDate(orders, dateFilter);
     }
 
     const source = getLastOrdersSource();

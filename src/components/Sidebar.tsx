@@ -91,18 +91,11 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
   useEffect(() => {
     fetchRoutePerms();
     fetchOrderControl();
-    const timer = setInterval(fetchOrderControl, 30000);
-
-    if (refreshUser) {
-      refreshUser().catch(() => {});
-      const onFocus = () => refreshUser().catch(() => {});
-      window.addEventListener('focus', onFocus);
-      return () => {
-        window.removeEventListener('focus', onFocus);
-        clearInterval(timer);
-      };
-    }
-    return () => clearInterval(timer);
+    const onControlUpdate = () => fetchOrderControl();
+    window.addEventListener('orderControlUpdated', onControlUpdate);
+    return () => {
+      window.removeEventListener('orderControlUpdated', onControlUpdate);
+    };
   }, []);
 
   const isSuper = user?.role === 'super_admin';

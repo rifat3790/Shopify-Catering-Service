@@ -114,8 +114,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return true;
   });
 
-  // Sync user with MongoDB backend with resilient timeout
-  const syncWithBackend = async (firebaseUser: User): Promise<AuthUser> => {
+  const inFlightSyncRef = React.useRef<Promise<AuthUser> | null>(null);
+  const lastSyncRef = React.useRef<{ uid: string; at: number; user: AuthUser } | null>(null);
+  const lastHeartbeatAtRef = React.useRef<number>(0);
+
+  // Sync user with MongoDB backend with resilient timeout + concurrent call deduplication
+  const syncWithBackend = async (firebaseUser: User, force = false): Promise<AuthUser> => {
+    const now = Date.now();
+    if (!force && lastSyncRef.current && lastSyncRef.current.uid === firebaseUser.uid && now - lastSyncRef.current.at < 2500) {
+      return lastSyncRef.current.user;
+    }
+    if (inFlightSyncRef.current) {
+      return inFlightSyncRef.current;
+    }
+    const run = _syncWithBackendInner(firebaseUser).then((res) => {
+      lastSyncRef.current = { uid: firebaseUser.uid, at: Date.now(), user: res };
+      return res;
+    }).finally(() => {
+      if (inFlightSyncRef.current === run) inFlightSyncRef.current = null;
+    });
+    inFlightSyncRef.current = run;
+    return run;
+  };
+
+  const _syncWithBackendInner = async (firebaseUser: User): Promise<AuthUser> => {
     const isSuper = firebaseUser.email?.toLowerCase().trim() === SUPER_ADMIN_EMAIL.toLowerCase();
 
     // Check Firebase Auth Token Claims FIRST for guaranteed authoritative role
@@ -238,7 +260,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshUser = async () => {
     if (auth.currentUser) {
-      const synced = await syncWithBackend(auth.currentUser);
+      const synced = await syncWithBackend(auth.currentUser, false);
       setUser(prev => {
         if (!prev) return synced;
         if (
@@ -347,11 +369,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => unsubscribe();
   }, []);
 
-  // Global presence heartbeat across ALL pages & routes (eliminates static "Active 2d ago")
+  // Global presence heartbeat across ALL pages & routes (throttled to avoid focus/visibility bursts)
   useEffect(() => {
     if (!user || (!user.uid && !user.email)) return;
 
-    const sendHeartbeat = () => {
+    const sendHeartbeat = (force = false) => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      const now = Date.now();
+      if (!force && now - lastHeartbeatAtRef.current < 15000) return;
+      lastHeartbeatAtRef.current = now;
+
       const idToUse = user.uid || user.email;
       fetch('/api/users/presence', {
         method: 'POST',
@@ -360,21 +387,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }).catch(() => {});
     };
 
-    sendHeartbeat();
-    const interval = setInterval(sendHeartbeat, 25000);
+    sendHeartbeat(true);
+    const interval = setInterval(() => sendHeartbeat(false), 45000);
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        sendHeartbeat();
+        sendHeartbeat(false);
       }
     };
+    const handleFocus = () => sendHeartbeat(false);
     window.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('focus', sendHeartbeat);
+    window.addEventListener('focus', handleFocus);
 
     return () => {
       clearInterval(interval);
       window.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('focus', sendHeartbeat);
+      window.removeEventListener('focus', handleFocus);
     };
   }, [user?.uid, user?.email]);
 

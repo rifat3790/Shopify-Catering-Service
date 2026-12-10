@@ -4,6 +4,8 @@ import { recordAuditLog, getAuditLogs, clearAuditLogs } from '@/lib/dataStore';
 import { markChanged } from '@/lib/liveSyncServer';
 import { runAfterResponse } from '@/lib/runAfterResponse';
 
+let lastAuditLiveBump = 0;
+
 export async function POST(request: Request) {
   const __auth = await requireUser(request);
   if (__auth instanceof NextResponse) return __auth;
@@ -20,7 +22,7 @@ export async function POST(request: Request) {
       userId: userId || '',
       userName: userName || 'Anonymous Member',
       userEmail: userEmail || '',
-      userAvatar: userAvatar || '',
+      userAvatar: typeof userAvatar === 'string' && userAvatar.startsWith('data:') ? '' : (userAvatar || ''),
       userRole: userRole || 'user',
       path,
       pageTitle: pageTitle || '',
@@ -30,7 +32,11 @@ export async function POST(request: Request) {
       timestamp: new Date().toISOString(),
     });
 
-    runAfterResponse(() => markChanged('audit'));
+    const now = Date.now();
+    if (now - lastAuditLiveBump > 15000) {
+      lastAuditLiveBump = now;
+      runAfterResponse(() => markChanged('audit'));
+    }
     return NextResponse.json({ success: true, data: log });
   } catch (error: any) {
     return NextResponse.json(

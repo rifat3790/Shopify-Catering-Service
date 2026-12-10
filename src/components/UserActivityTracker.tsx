@@ -49,7 +49,7 @@ export default function UserActivityTracker() {
   const lastLoggedTime = useRef<number>(0);
 
   useEffect(() => {
-    if (!pathname) return;
+    if (!pathname || !user?.email) return;
     const now = Date.now();
     // Debounce duplicate logs for the same route within 8 seconds
     if (lastLoggedPath.current === pathname && (now - lastLoggedTime.current < 8000)) {
@@ -61,12 +61,14 @@ export default function UserActivityTracker() {
 
     const pageTitle = PAGE_TITLE_MAP[pathname] || `Page ${pathname}`;
     const device = getDeviceDescription();
+    const rawAvatar = user?.photoURL || user?.avatar || '';
+    const safeAvatar = rawAvatar.startsWith('data:') ? '' : rawAvatar;
 
     const payload = {
       userId: user?.uid || user?.email || 'anonymous',
       userName: user?.displayName || user?.name || user?.email?.split('@')[0] || 'Visitor',
       userEmail: user?.email || '',
-      userAvatar: user?.photoURL || user?.avatar || '',
+      userAvatar: safeAvatar,
       userRole: user?.role || 'user',
       path: pathname,
       pageTitle,
@@ -80,7 +82,7 @@ export default function UserActivityTracker() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }).catch(() => {});
-  }, [pathname, user]);
+  }, [pathname, user?.email]);
 
   return null;
 }

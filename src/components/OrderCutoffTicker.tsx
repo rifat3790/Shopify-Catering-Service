@@ -56,13 +56,17 @@ export default function OrderCutoffTicker() {
     };
 
     fetchStatus();
-    // Telegram automations are triggered server-side by a scheduler. Open browsers add a light
-    // once-a-minute backup nudge (idempotent: every alert is locked once per day in the database).
-    pingTelegramAutomator();
+    // Telegram automations are triggered server-side by a scheduler. Open browsers add a light,
+    // jittered backup nudge (idempotent & throttled server-side so many active tabs don't pile up).
+    const initialNudgeDelay = 4000 + Math.floor(Math.random() * 8000);
+    const initialBotTimer = setTimeout(() => {
+      if (typeof document !== 'undefined' && !document.hidden) pingTelegramAutomator();
+    }, initialNudgeDelay);
+    const botIntervalMs = 180000 + Math.floor(Math.random() * 20000);
     const botTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       pingTelegramAutomator();
-    }, 60000);
+    }, botIntervalMs);
 
     const onControlUpdate = () => fetchStatus();
     window.addEventListener('orderControlUpdated', onControlUpdate);
@@ -74,13 +78,14 @@ export default function OrderCutoffTicker() {
     const statusTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       fetchStatus();
-    }, 45000);
+    }, 90000);
     const onVisible = () => { if (!document.hidden) fetchStatus(); };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       unsubscribeLive();
       window.removeEventListener('orderControlUpdated', onControlUpdate);
       document.removeEventListener('visibilitychange', onVisible);
+      clearTimeout(initialBotTimer);
       clearInterval(statusTimer);
       clearInterval(botTimer);
     };
