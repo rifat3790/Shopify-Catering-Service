@@ -394,7 +394,11 @@ function SuperAdminDashboardContent() {
         : 'Are you sure you want to permanently clear all user visit and audit logs?',
       confirmText: language === 'bn' ? 'সব লগ মুছুন' : 'Clear Audit Logs',
       onConfirm: async () => {
-        await fetch('/api/audit/log', { method: 'DELETE' });
+        const res = await fetch('/api/audit/log', { method: 'DELETE' });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || json.success === false) {
+          throw new Error(json.error || `Failed to clear audit logs (${res.status})`);
+        }
         setAuditLogs([]);
         toast.success('Audit logs cleared successfully', 'Success');
       },
@@ -541,7 +545,11 @@ function SuperAdminDashboardContent() {
       highlightText: `${duty.assignedUserName} • ${duty.date}`,
       confirmText: language === 'bn' ? 'ডিউটি বাতিল করুন' : 'Remove Duty',
       onConfirm: async () => {
-        await fetch(`/api/duty?date=${duty.date}`, { method: 'DELETE' });
+        const res = await fetch(`/api/duty?date=${encodeURIComponent(duty.date)}`, { method: 'DELETE' });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || json.success === false) {
+          throw new Error(json.error || `Failed to remove duty (${res.status})`);
+        }
         setDuties(prev => prev.filter(d => d.date !== duty.date));
         toast.success('Duty assignment removed', 'Success');
       },

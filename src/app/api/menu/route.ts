@@ -78,7 +78,10 @@ export async function DELETE(request: Request) {
     if (!id) {
       return NextResponse.json({ success: false, error: 'Item ID is required' }, { status: 400 });
     }
-    await deleteMenuItem(id);
+    const ok = await deleteMenuItem(id);
+    if (!ok) {
+      return NextResponse.json({ success: false, error: 'Menu item not found or already deleted' }, { status: 404 });
+    }
     await markChanged('menu');
     return NextResponse.json({ success: true, message: 'Menu item deleted' });
   } catch (error: any) {

@@ -6,6 +6,8 @@ import { DailyDutyAssignment, OrderData } from './types';
 import { generateOrdersTablePngBuffer } from './telegramTableGenerator';
 import { summarizeOrderItems } from './itemSummary';
 import { markChanged } from './liveSyncServer';
+import { runAfterResponse } from './runAfterResponse';
+import { DatabaseUnavailableError } from './mongodb';
 import DutyAssignment from './models/DutyAssignment';
 
 export const DEFAULT_TELEGRAM_BOT_TOKEN =
@@ -145,36 +147,50 @@ export async function saveTelegramSettings(
   if (updates.logs !== undefined) $set['value.logs'] = updates.logs.slice(0, 30);
 
   let mongoSaved = false;
+  let updatedDoc: any = null;
   try {
     const conn = await connectToDatabase();
     if (conn && Setting && Object.keys($set).length > 0) {
-      await Setting.findOneAndUpdate({ key: 'telegram_settings' }, { $set }, { upsert: true, new: true });
-      mongoSaved = true;
+      updatedDoc = await Setting.findOneAndUpdate(
+        { key: 'telegram_settings' },
+        { $set },
+        { upsert: true, new: true }
+      ).lean();
+      mongoSaved = Boolean(updatedDoc);
     }
   } catch (e) {
     console.warn('saveTelegramSettings Mongo error, mirroring to Firebase:', e);
   }
 
   let result: TelegramSettingsData;
-  if (mongoSaved) {
-    result = await getTelegramSettings();
-  } else {
-    const prev = await getTelegramSettings();
-    const merged: any = { ...prev };
-    for (const k of EDITABLE_TELEGRAM_FIELDS) {
-      const v = (updates as any)[k];
-      if (v === undefined) continue;
-      if (k === 'botToken' && !String(v || '').trim()) continue;
-      merged[k] = v;
-    }
-    if (updates.logs !== undefined) merged.logs = updates.logs.slice(0, 30);
-    result = merged as TelegramSettingsData;
+  if (mongoSaved && updatedDoc?.value) {
+    const val = updatedDoc.value;
+    result = {
+      ...DEFAULT_TELEGRAM_SETTINGS,
+      ...val,
+      botToken: val.botToken || DEFAULT_TELEGRAM_BOT_TOKEN,
+      websiteUrl: migrateWebsiteUrl(val.websiteUrl) || DEFAULT_WEBSITE_URL,
+      groups: Array.isArray(val.groups) ? val.groups : DEFAULT_TELEGRAM_SETTINGS.groups,
+      logs: Array.isArray(val.logs) ? val.logs : [],
+    };
+    runAfterResponse(() => fbSetSetting('telegram_settings', result));
+    return result;
   }
 
-  if (mongoSaved) {
-    fbSetSetting('telegram_settings', result).catch(() => {});
-  } else {
-    await fbSetSetting('telegram_settings', result).catch(() => {});
+  const prev = await getTelegramSettings();
+  const merged: any = { ...prev };
+  for (const k of EDITABLE_TELEGRAM_FIELDS) {
+    const v = (updates as any)[k];
+    if (v === undefined) continue;
+    if (k === 'botToken' && !String(v || '').trim()) continue;
+    merged[k] = v;
+  }
+  if (updates.logs !== undefined) merged.logs = updates.logs.slice(0, 30);
+  result = merged as TelegramSettingsData;
+
+  const fbOk = await fbSetSetting('telegram_settings', result).catch(() => false);
+  if (!fbOk) {
+    throw new DatabaseUnavailableError();
   }
   return result;
 }

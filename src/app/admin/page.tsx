@@ -302,7 +302,11 @@ function AdminPageContent() {
       highlightText: `${duty.assignedUserName} • ${duty.date}`,
       confirmText: language === 'bn' ? 'ডিউটি মুছুন' : 'Remove Duty',
       onConfirm: async () => {
-        await fetch(`/api/duty?date=${duty.date}`, { method: 'DELETE' });
+        const res = await fetch(`/api/duty?date=${encodeURIComponent(duty.date)}`, { method: 'DELETE' });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || json.success === false) {
+          throw new Error(json.error || `Failed to delete duty (${res.status})`);
+        }
         setDuties(prev => prev.filter(d => d.date !== duty.date));
         toast.success('Duty assignment cancelled', 'Removed');
       },
@@ -417,9 +421,16 @@ function AdminPageContent() {
       highlightText: dish ? `${dish.name} (৳${dish.price})` : undefined,
       confirmText: language === 'bn' ? 'ডিশ মুছুন' : 'Delete Dish',
       onConfirm: async () => {
-        await fetch(`/api/menu?id=${id}`, { method: 'DELETE' });
-        setMenuItems(prev => prev.filter(m => m._id !== id));
-        clearClientCache('menu_items');
+        const res = await fetch(`/api/menu?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || json.success === false) {
+          throw new Error(json.error || `Failed to delete dish (${res.status})`);
+        }
+        setMenuItems(prev => {
+          const next = prev.filter(m => m._id !== id);
+          setClientCache('menu_items', next);
+          return next;
+        });
         toast.success('Dish deleted from menu', 'Deleted');
       },
     });

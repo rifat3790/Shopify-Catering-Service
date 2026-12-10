@@ -1049,12 +1049,13 @@ export async function deleteUser(idOrEmail: string, fallbackEmail?: string): Pro
   }
 
   let deleted = false;
+  let mongoSucceeded = false;
   let targetEmail = cachedUser?.email?.toLowerCase().trim() || cleanFallback || (search.includes('@') ? search : '');
   let targetUid = (cachedUser && !cachedUser.id.startsWith('usr-') ? cachedUser.id : '') || (idOrEmail.length > 20 && !idOrEmail.includes('@') ? idOrEmail : '');
 
   try {
-    await connectToDatabase();
-    if (User) {
+    const conn = await connectToDatabase();
+    if (conn && User) {
       const isObjectId = idOrEmail.match(/^[0-9a-fA-F]{24}$/);
       const orList: any[] = [{ uid: idOrEmail }, { email: search }];
       if (isObjectId) orList.push({ _id: idOrEmail });
@@ -1101,19 +1102,39 @@ export async function deleteUser(idOrEmail: string, fallbackEmail?: string): Pro
           ops.push(
             adminAuth
               .getUserByEmail(targetEmail)
-              .then((fbUser) => (fbUser?.uid ? adminAuth.deleteUser(fbUser.uid) : null))
+              .then((fbUser) => (fbUser?.uid ? adminAuth!.deleteUser(fbUser.uid) : null))
               .catch(() => {})
           );
         }
       }
 
       await Promise.allSettled(ops);
+      mongoSucceeded = true;
     }
   } catch (err: any) {
     if (err.message?.includes('Super Admin')) {
       throw err;
     }
-    console.warn("MongoDB delete user failed, using cache fallback:", err);
+    console.warn("MongoDB delete user failed, checking Firebase fallback:", err);
+  }
+
+  if (mongoSucceeded) {
+    runAfterResponse(() => fbDeleteUser(targetEmail || search));
+  } else {
+    const fbOk = await fbDeleteUser(targetEmail || search).catch(() => false);
+    if (!fbOk) {
+      throw new DatabaseUnavailableError();
+    }
+    if (adminAuth) {
+      if (targetUid) await adminAuth.deleteUser(targetUid).catch(() => {});
+      if (targetEmail) {
+        await adminAuth
+          .getUserByEmail(targetEmail)
+          .then((fbUser) => (fbUser?.uid ? adminAuth!.deleteUser(fbUser.uid) : null))
+          .catch(() => {});
+      }
+    }
+    deleted = true;
   }
 
   // Purge from persistentStore & cached Firebase list immediately so deleted user never flickers back
@@ -1126,8 +1147,6 @@ export async function deleteUser(idOrEmail: string, fallbackEmail?: string): Pro
       (targetEmail ? (fb.email || '').toLowerCase() !== targetEmail : true)
   );
 
-  // 3. Purge from persistentStore & Firebase Firestore fallback
-  fbDeleteUser(targetEmail || search).catch(() => {});
   persistentStore.deleteUser(search);
   if (targetEmail) persistentStore.deleteUser(targetEmail);
   if (cleanFallback) persistentStore.deleteUser(cleanFallback);
@@ -1147,7 +1166,7 @@ export async function deleteUser(idOrEmail: string, fallbackEmail?: string): Pro
     deleted = true;
   }
 
-  return true;
+  return deleted || mongoSucceeded;
 }
 
 // Block / Unblock a User
@@ -2027,7 +2046,14 @@ export async function deleteOrder(id: string): Promise<boolean> {
   }
 
   const sid = existing._id?.toString?.() || id;
-  await fbRemoveOrder(sid).catch(() => {});
+  if (removedFromMongo) {
+    runAfterResponse(() => fbRemoveOrder(sid));
+  } else {
+    const fbOk = await fbRemoveOrder(sid).catch(() => false);
+    if (!fbOk) {
+      throw new DatabaseUnavailableError();
+    }
+  }
   persistentStore.deleteOrder(sid);
   if (sid !== id) persistentStore.deleteOrder(id);
   ordersCache = ordersCache.filter(o => o._id !== sid && o._id !== id);
@@ -2174,21 +2200,37 @@ export async function updateMenuItem(id: string, updates: Partial<MenuItemData>)
 
 export async function deleteMenuItem(id: string): Promise<boolean> {
   invalidateMenuCache();
-  persistentStore.deleteMenuItem(id);
-  menuItemsCache = menuItemsCache.filter(m => m._id !== id);
-  runAfterResponse(() => fbDeleteDoc(FB_COLLECTIONS.menu, id));
+  let mongoDeleted = false;
+  let mongoReachable = false;
 
   try {
     const db = await connectToDatabase();
     if (db && MenuItem) {
+      mongoReachable = true;
       const isObjectId = id.match(/^[0-9a-fA-F]{24}$/);
       const query = isObjectId ? { _id: id } : { name: id };
-      await MenuItem.findOneAndDelete(query);
+      const deletedDoc = await MenuItem.findOneAndDelete(query);
+      mongoDeleted = Boolean(deletedDoc);
     }
   } catch (err) {
+    mongoReachable = false;
     console.error('MongoDB MenuItem.findOneAndDelete error:', err);
   }
 
+  if (mongoReachable) {
+    if (!mongoDeleted) return false;
+    persistentStore.deleteMenuItem(id);
+    menuItemsCache = menuItemsCache.filter(m => m._id !== id);
+    runAfterResponse(() => fbDeleteDoc(FB_COLLECTIONS.menu, id));
+    return true;
+  }
+
+  const fbOk = await fbDeleteDoc(FB_COLLECTIONS.menu, id).catch(() => false);
+  if (!fbOk) {
+    throw new DatabaseUnavailableError();
+  }
+  persistentStore.deleteMenuItem(id);
+  menuItemsCache = menuItemsCache.filter(m => m._id !== id);
   return true;
 }
 
@@ -3522,18 +3564,36 @@ export async function reassignDailyDuty(
 }
 
 export async function deleteDailyDuty(dutyIdOrDate: string): Promise<boolean> {
+  let mongoReachable = false;
+  let deletedCount = 0;
+
   try {
-    await connectToDatabase();
-    if (DutyAssignment) {
+    const db = await connectToDatabase();
+    if (db && DutyAssignment) {
+      mongoReachable = true;
       const isObjectId = dutyIdOrDate.match(/^[0-9a-fA-F]{24}$/);
       const query = isObjectId ? { _id: dutyIdOrDate } : { date: dutyIdOrDate };
-      await DutyAssignment.deleteOne(query);
+      const res = await DutyAssignment.deleteOne(query);
+      deletedCount = Number(res?.deletedCount) || 0;
     }
   } catch (err) {
+    mongoReachable = false;
     console.warn("MongoDB deleteDailyDuty error:", err);
   }
+
   const target = dailyDutiesCache.find(d => d.id === dutyIdOrDate || d.date === dutyIdOrDate);
-  fbDeleteDoc(FB_COLLECTIONS.duties, target?.date || dutyIdOrDate).catch(() => {});
+  const fbKey = target?.date || dutyIdOrDate;
+
+  if (mongoReachable) {
+    dailyDutiesCache = dailyDutiesCache.filter(d => d.id !== dutyIdOrDate && d.date !== dutyIdOrDate);
+    runAfterResponse(() => fbDeleteDoc(FB_COLLECTIONS.duties, fbKey));
+    return deletedCount > 0;
+  }
+
+  const fbOk = await fbDeleteDoc(FB_COLLECTIONS.duties, fbKey).catch(() => false);
+  if (!fbOk) {
+    throw new DatabaseUnavailableError();
+  }
   dailyDutiesCache = dailyDutiesCache.filter(d => d.id !== dutyIdOrDate && d.date !== dutyIdOrDate);
   return true;
 }
@@ -3648,12 +3708,11 @@ export async function getAuditLogs(filters?: {
 }
 
 export async function clearAuditLogs(): Promise<boolean> {
-  try {
-    await connectToDatabase();
-    if (AuditLog) {
-      await AuditLog.deleteMany({});
-    }
-  } catch (err) {}
+  const conn = await connectToDatabase();
+  if (!conn || !AuditLog) {
+    throw new DatabaseUnavailableError();
+  }
+  await AuditLog.deleteMany({});
   auditLogsCache.length = 0;
   return true;
 }

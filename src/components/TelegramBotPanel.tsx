@@ -69,6 +69,10 @@ export default function TelegramBotPanel() {
   const [testingAction, setTestingAction] = useState<string | null>(null);
   const [copiedCron, setCopiedCron] = useState(false);
 
+  const groupsRef = React.useRef<GroupTarget[]>(groups);
+  groupsRef.current = groups;
+  const savingRef = React.useRef(false);
+
   const fetchSettings = async () => {
     setLoading(true);
     try {
@@ -79,7 +83,9 @@ export default function TelegramBotPanel() {
         setBotToken(d.botToken || '');
         setBotEnabled(d.botEnabled !== false);
         setWebsiteUrl(d.websiteUrl || SITE_URL + '/');
-        setGroups(Array.isArray(d.groups) ? d.groups : []);
+        const serverGroups = Array.isArray(d.groups) ? d.groups : [];
+        groupsRef.current = serverGroups;
+        setGroups(serverGroups);
         setMorningAlertEnabled(d.morningAlertEnabled !== false);
         setMorningAlertTime(d.morningAlertTime || '08:20');
         setDutyAlertEnabled(d.dutyAlertEnabled !== false);
@@ -98,15 +104,24 @@ export default function TelegramBotPanel() {
     fetchSettings();
   }, []);
 
-  // Live: bot activity log updates as messages are sent (form fields are left untouched)
+  // Live: bot activity log & group list stay current when another admin edits them
   useLiveRefresh(['telegram'], async () => {
+    if (savingRef.current) return;
     const res = await fetch(`/api/telegram/settings?t=${Date.now()}`, { cache: 'no-store' });
     const json = await res.json().catch(() => null);
-    if (json?.success && Array.isArray(json.data?.logs)) setLogs(json.data.logs);
+    if (!json?.success || !json.data) return;
+    if (Array.isArray(json.data.logs)) setLogs(json.data.logs);
+    if (!savingRef.current && Array.isArray(json.data.groups)) {
+      groupsRef.current = json.data.groups;
+      setGroups(json.data.groups);
+    }
   });
 
-  const persistSettings = async (overrideGroups?: GroupTarget[]) => {
+  const persistSettings = async (overrideGroups?: GroupTarget[]): Promise<boolean> => {
+    if (savingRef.current) return false;
+    savingRef.current = true;
     setSaving(true);
+    const targetGroups = overrideGroups !== undefined ? overrideGroups : groupsRef.current;
     try {
       const payload = {
         actionType: 'save',
@@ -114,7 +129,7 @@ export default function TelegramBotPanel() {
           botToken: botToken.trim(),
           botEnabled,
           websiteUrl: websiteUrl.trim(),
-          groups: overrideGroups || groups,
+          groups: targetGroups,
           morningAlertEnabled,
           morningAlertTime,
           dutyAlertEnabled,
@@ -127,53 +142,87 @@ export default function TelegramBotPanel() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const json = await res.json();
-      if (json.success) {
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.success) {
+        if (Array.isArray(json.data?.groups)) {
+          groupsRef.current = json.data.groups;
+          setGroups(json.data.groups);
+        }
         toast.success('Telegram automation settings saved cleanly!', 'Telegram Saved');
+        return true;
       } else {
-        toast.error(json.error || 'Failed to save settings', 'Error');
+        toast.error(json.error || `Failed to save settings (${res.status})`, 'Save Failed');
+        return false;
       }
     } catch (e: any) {
-      toast.error(e.message || 'Network error saving Telegram config', 'Error');
+      toast.error(e.message || 'Network error saving Telegram config', 'Save Failed');
+      return false;
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
 
   const handleAddGroup = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingRef.current) return;
     const cleanId = newChatId.trim();
     if (!cleanId) return;
-    if (groups.some((g) => g.chatId === cleanId)) {
+    const prevGroups = groupsRef.current;
+    if (prevGroups.some((g) => String(g.chatId).trim() === cleanId)) {
       toast.warning('This Group ID is already in the list!', 'Duplicate Group');
       return;
     }
     const nextGroups = [
-      ...groups,
+      ...prevGroups,
       {
         chatId: cleanId,
         label: newChatLabel.trim() || `Telegram Group (${cleanId})`,
         enabled: true,
       },
     ];
+    groupsRef.current = nextGroups;
     setGroups(nextGroups);
+    const savedChatId = cleanId;
+    const savedLabel = newChatLabel;
     setNewChatId('');
     setNewChatLabel('');
-    await persistSettings(nextGroups);
+    const ok = await persistSettings(nextGroups);
+    if (!ok) {
+      groupsRef.current = prevGroups;
+      setGroups(prevGroups);
+      setNewChatId(savedChatId);
+      setNewChatLabel(savedLabel);
+    }
   };
 
   const handleToggleGroup = async (chatId: string) => {
-    const nextGroups = groups.map((g) =>
-      g.chatId === chatId ? { ...g, enabled: !g.enabled } : g
+    if (savingRef.current) return;
+    const prevGroups = groupsRef.current;
+    const nextGroups = prevGroups.map((g) =>
+      String(g.chatId).trim() === String(chatId).trim() ? { ...g, enabled: !g.enabled } : g
     );
+    groupsRef.current = nextGroups;
     setGroups(nextGroups);
-    await persistSettings(nextGroups);
+    const ok = await persistSettings(nextGroups);
+    if (!ok) {
+      groupsRef.current = prevGroups;
+      setGroups(prevGroups);
+    }
   };
 
   const handleRemoveGroup = async (chatId: string) => {
-    const nextGroups = groups.filter((g) => g.chatId !== chatId);
+    if (savingRef.current) return;
+    const prevGroups = groupsRef.current;
+    const target = String(chatId).trim();
+    const nextGroups = prevGroups.filter((g) => String(g.chatId).trim() !== target);
+    groupsRef.current = nextGroups;
     setGroups(nextGroups);
-    await persistSettings(nextGroups);
+    const ok = await persistSettings(nextGroups);
+    if (!ok) {
+      groupsRef.current = prevGroups;
+      setGroups(prevGroups);
+    }
   };
 
   const runAction = async (
@@ -356,7 +405,8 @@ export default function TelegramBotPanel() {
               />
               <button
                 type="submit"
-                className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold text-xs flex items-center justify-center gap-1 transition-all"
+                disabled={saving}
+                className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold text-xs flex items-center justify-center gap-1 transition-all disabled:opacity-50"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Add</span>
@@ -380,8 +430,9 @@ export default function TelegramBotPanel() {
                     <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
+                        disabled={saving}
                         onClick={() => handleToggleGroup(grp.chatId)}
-                        className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all ${
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all disabled:opacity-50 ${
                           grp.enabled
                             ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                             : 'bg-slate-800 text-slate-400 border-slate-700'
@@ -391,8 +442,9 @@ export default function TelegramBotPanel() {
                       </button>
                       <button
                         type="button"
+                        disabled={saving}
                         onClick={() => handleRemoveGroup(grp.chatId)}
-                        className="p-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900 text-rose-400 border border-rose-800/50 transition-colors"
+                        className="p-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900 text-rose-400 border border-rose-800/50 transition-colors disabled:opacity-50"
                         title="Remove group ID"
                       >
                         <Trash2 className="w-3.5 h-3.5" />

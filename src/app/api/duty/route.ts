@@ -230,7 +230,10 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ success: false, error: 'Duty ID or date is required' }, { status: 400 });
     }
 
-    await deleteDailyDuty(target);
+    const ok = await deleteDailyDuty(target);
+    if (!ok) {
+      return NextResponse.json({ success: false, error: 'Duty assignment not found' }, { status: 404 });
+    }
     await markChanged('duty');
     return NextResponse.json({ success: true, message: 'Duty assignment deleted' });
   } catch (error: any) {
