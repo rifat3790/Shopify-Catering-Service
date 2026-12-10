@@ -5,11 +5,18 @@ import '@/lib/fetchRetry'; // installs GET retry before any page fetches
 import { emitLiveChange } from '@/lib/liveSync';
 import { LIVE_TOPICS, LiveTopic, LiveVersions } from '@/lib/liveTopics';
 
-const VISIBLE_INTERVAL_MS = 4000;
+const VISIBLE_INTERVAL_MS = 8000;
 const POKE_CHANNEL = 'sc-live-sync-poke';
 
-// Write requests that never change shared data (heartbeats, signalling, scheduler pings)
-const IGNORED_WRITE_PATHS = [/^\/api\/users\/presence/, /^\/api\/chat\//, /^\/api\/telegram\/automate/, /^\/api\/sync/];
+// Write requests that never change shared catering data (heartbeats, signalling, audit/push, scheduler pings)
+const IGNORED_WRITE_PATHS = [
+  /^\/api\/users\/presence/,
+  /^\/api\/chat\//,
+  /^\/api\/telegram\/automate/,
+  /^\/api\/sync/,
+  /^\/api\/audit\//,
+  /^\/api\/push/,
+];
 
 /**
  * After any successful write to our own API, check the change feed right away (and nudge other tabs),

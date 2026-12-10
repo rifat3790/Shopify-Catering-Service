@@ -59,10 +59,11 @@ function loadStorage() {
 }
 
 function persistStorage() {
+  if (process.env.VERCEL) return;
   try {
-    fs.writeFileSync(STORAGE_FILE, JSON.stringify(memoryData, null, 2), 'utf-8');
+    fs.writeFileSync(STORAGE_FILE, JSON.stringify(memoryData), 'utf-8');
   } catch (err) {
-    // Vercel serverless has read-only filesystem; catch gracefully
+    // Read-only filesystem handled safely
   }
 }
 

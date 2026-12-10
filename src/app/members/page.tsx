@@ -9,8 +9,9 @@ import QuickOrderModal from '@/components/QuickOrderModal';
 import LoadErrorBanner from '@/components/LoadErrorBanner';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { useToast } from '@/context/ToastContext';
 import { UserRecord, SUPER_ADMIN_EMAIL } from '@/lib/types';
-import { getClientCache, setClientCache } from '@/lib/clientCache';
+import { getClientCache, setClientCache, clearClientCache } from '@/lib/clientCache';
 import {
   Users,
   Search,
@@ -35,6 +36,7 @@ import { useLiveRefresh } from '@/lib/liveSync';
 function MembersPageContent() {
   const { user } = useAuth();
   const { language } = useLanguage();
+  const { toast } = useToast();
   
   // Instant 0ms cache initialize
   const [members, setMembers] = useState<UserRecord[]>(() => {
@@ -66,12 +68,14 @@ function MembersPageContent() {
   const [balanceAmount, setBalanceAmount] = useState<number>(500);
   const [dueAction, setDueAction] = useState<'set' | 'add' | 'deduct' | 'clear'>('set');
   const [dueAmount, setDueAmount] = useState<number>(0);
+  const [savingBalance, setSavingBalance] = useState(false);
 
   // Form states for new member
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newDept, setNewDept] = useState('Development');
   const [newBalance, setNewBalance] = useState<number>(0);
+  const [savingNewMember, setSavingNewMember] = useState(false);
 
   const fetchMembers = async (silent = false) => {
     if (!silent && (!members || members.length === 0)) {
@@ -106,8 +110,9 @@ function MembersPageContent() {
 
   const handleAddMemberSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName.trim() || !newEmail.trim()) return;
+    if (!newName.trim() || !newEmail.trim() || savingNewMember) return;
 
+    setSavingNewMember(true);
     try {
       const res = await fetch('/api/users/sync', {
         method: 'POST',
@@ -118,28 +123,33 @@ function MembersPageContent() {
           allowRevive: true,
         })
       });
-
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success && json.data && newBalance > 0) {
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.success) {
+        if (json.data && newBalance > 0) {
           await fetch('/api/users', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               userId: json.data.id,
+              email: json.data.email,
               balanceAmount: newBalance,
               action: 'set'
             })
           });
         }
+        toast.success(`${newName.trim()} মেম্বার হিসেবে যুক্ত হয়েছেন!`, 'Member Added');
         fetchMembers();
         setIsAddMemberOpen(false);
         setNewName('');
         setNewEmail('');
         setNewBalance(0);
+      } else {
+        toast.error(json.error || `Failed to save member (${res.status})`, 'Save Failed');
       }
-    } catch (e) {
-      console.error(e);
+    } catch (e: any) {
+      toast.error(e?.message || 'Error saving member', 'Save Failed');
+    } finally {
+      setSavingNewMember(false);
     }
   };
 
@@ -170,10 +180,11 @@ function MembersPageContent() {
 
   const handleBalanceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!balanceModalUser) return;
+    if (!balanceModalUser || savingBalance) return;
 
+    setSavingBalance(true);
     try {
-      const payload: any = { userId: balanceModalUser.id };
+      const payload: any = { userId: balanceModalUser.id, email: balanceModalUser.email };
       if (manageMode === 'due') {
         payload.dueAmount = dueAmount;
         payload.dueAction = dueAction;
@@ -187,9 +198,9 @@ function MembersPageContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success && json.data) {
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.success) {
+        if (json.data) {
           setMembers(prev => {
             const next = prev.map(m => m.id === balanceModalUser.id ? json.data : m);
             setClientCache('members_list', next);
@@ -198,10 +209,15 @@ function MembersPageContent() {
         } else {
           fetchMembers();
         }
+        toast.success(`${balanceModalUser.name}-এর হিসাব আপডেট হয়েছে!`, 'Saved');
         setBalanceModalUser(null);
+      } else {
+        toast.error(json.error || `Failed to update (${res.status})`, 'Save Failed');
       }
-    } catch (e) {
-      console.error(e);
+    } catch (e: any) {
+      toast.error(e?.message || 'Error saving update', 'Save Failed');
+    } finally {
+      setSavingBalance(false);
     }
   };
 
@@ -814,12 +830,13 @@ function MembersPageContent() {
                     </button>
                     <button
                       type="submit"
-                      className={`px-5 py-2 rounded-xl font-bold text-xs shadow-lg ${balanceAction === 'deduct'
+                      disabled={savingBalance}
+                      className={`px-5 py-2 rounded-xl font-bold text-xs shadow-lg disabled:opacity-60 ${balanceAction === 'deduct'
                         ? 'bg-rose-600 text-white hover:bg-rose-500'
                         : 'bg-gradient-to-r from-emerald-600 to-amber-600 text-white'
                         }`}
                     >
-                      {balanceAction === 'add' ? 'ব্যালেন্স যোগ করুন' : (balanceAction === 'deduct' ? 'ব্যালেন্স কর্তন করুন' : 'ব্যালেন্স পরিবর্তন করুন')}
+                      {savingBalance ? 'Saving...' : balanceAction === 'add' ? 'ব্যালেন্স যোগ করুন' : (balanceAction === 'deduct' ? 'ব্যালেন্স কর্তন করুন' : 'ব্যালেন্স পরিবর্তন করুন')}
                     </button>
                   </div>
                 </form>
@@ -948,9 +965,10 @@ function MembersPageContent() {
                     </button>
                     <button
                       type="submit"
-                      className="px-5 py-2 rounded-xl font-bold text-xs shadow-lg bg-rose-600 hover:bg-rose-500 text-white transition-all hover:scale-105"
+                      disabled={savingBalance}
+                      className="px-5 py-2 rounded-xl font-bold text-xs shadow-lg bg-rose-600 hover:bg-rose-500 text-white transition-all hover:scale-105 disabled:opacity-60"
                     >
-                      {dueAction === 'clear' ? 'বকেয়া সম্পূর্ণ ক্লিয়ার করুন' : 'বকেয়া আপডেট করুন'}
+                      {savingBalance ? 'Saving...' : dueAction === 'clear' ? 'বকেয়া সম্পূর্ণ ক্লিয়ার করুন' : 'বকেয়া আপডেট করুন'}
                     </button>
                   </div>
                 </form>
@@ -1045,9 +1063,10 @@ function MembersPageContent() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-amber-600 text-white font-bold text-xs shadow-md"
+                  disabled={savingNewMember}
+                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-amber-600 text-white font-bold text-xs shadow-md disabled:opacity-60"
                 >
-                  মেম্বার সংরক্ষণ করুন
+                  {savingNewMember ? 'Saving...' : 'মেম্বার সংরক্ষণ করুন'}
                 </button>
               </div>
             </form>
@@ -1074,6 +1093,8 @@ function MembersPageContent() {
             if (!res.ok || !json.success) {
               throw new Error(json.error || 'Failed to place order');
             }
+            clearClientCache('orders_list');
+            clearClientCache('members_list');
             fetchMembers();
           }}
         />

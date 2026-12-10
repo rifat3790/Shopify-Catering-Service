@@ -17,6 +17,8 @@ import {
   AlertCircle 
 } from 'lucide-react';
 import LuxurySelect from '@/components/LuxurySelect';
+import { clearClientCache } from '@/lib/clientCache';
+import { notifyLiveChange } from '@/lib/liveSync';
 
 interface ProfileModalProps {
   isOpen: boolean;
@@ -86,9 +88,28 @@ export default function ProfileModal({ isOpen, onClose, onSaved }: ProfileModalP
     const reader = new FileReader();
     reader.onload = (uploadEvent) => {
       const dataUrl = uploadEvent.target?.result as string;
-      if (dataUrl) {
+      if (!dataUrl) return;
+
+      // Resize & compress uploaded avatars so DB docs and /api/orders stay small and fast
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 192;
+          const scale = Math.min(1, maxDim / Math.max(img.width || maxDim, img.height || maxDim));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round((img.width || maxDim) * scale));
+          canvas.height = Math.max(1, Math.round((img.height || maxDim) * scale));
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            setAvatar(canvas.toDataURL('image/jpeg', 0.8));
+            return;
+          }
+        } catch {}
         setAvatar(dataUrl);
-      }
+      };
+      img.onerror = () => setAvatar(dataUrl);
+      img.src = dataUrl;
     };
     reader.readAsDataURL(file);
   };
@@ -120,7 +141,7 @@ export default function ProfileModal({ isOpen, onClose, onSaved }: ProfileModalP
         }),
       });
 
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (res.ok && json.success) {
         // Update client auth context state instantly
         updateLocalUserProfile({
@@ -132,14 +153,17 @@ export default function ProfileModal({ isOpen, onClose, onSaved }: ProfileModalP
           department: department.trim(),
           phone: phone.trim(),
         });
+        clearClientCache('members_list');
+        clearClientCache('orders_list');
+        notifyLiveChange('users', 'orders');
 
         setSuccess(true);
         if (onSaved) onSaved();
         setTimeout(() => {
           onClose();
-        }, 1200);
+        }, 700);
       } else {
-        setError(json.error || 'Failed to update profile');
+        setError(json.error || `Failed to update profile (${res.status})`);
       }
     } catch (err: any) {
       setError(err.message || 'Error updating profile');

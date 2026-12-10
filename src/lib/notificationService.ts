@@ -8,6 +8,7 @@ import {
   fbUpsertDoc,
 } from './firebaseDb';
 import { markChanged } from './liveSyncServer';
+import { runAfterResponse } from './runAfterResponse';
 import { OrderData } from './types';
 import { sendPush } from './pushService';
 import { formatNotification, formatChange } from './notificationFormat';
@@ -108,7 +109,8 @@ export async function createNotification(input: NewNotification): Promise<Notifi
   }
   fbUpsertDoc(FB_COLLECTIONS.notifications, saved.id, saved).catch(() => {});
   await markChanged('notifications');
-  await pushNotificationToDevices(saved).catch((e) => console.warn('Push for notification failed:', e));
+  const savedCopy = saved;
+  runAfterResponse(() => pushNotificationToDevices(savedCopy));
   return saved;
 }
 
@@ -319,7 +321,8 @@ export async function notifyOrderUpdated(
   before: Partial<OrderData> | null | undefined,
   updated: Partial<OrderData> | null | undefined,
   updates: any,
-  editorEmail?: string
+  editorEmail?: string,
+  preResolvedEditor?: { name: string; email: string; avatar: string }
 ) {
   if (!updated) return;
   const changes = before ? diffOrder(before, updated) : [];
@@ -333,7 +336,10 @@ export async function notifyOrderUpdated(
   }
 
   const owner = updated.customerName || 'A member';
-  const editor = await resolveEditor(editorEmail, updated);
+  const editor =
+    preResolvedEditor && preResolvedEditor.name
+      ? preResolvedEditor
+      : await resolveEditor(editorEmail, updated);
   const ownerEmail = (updated.customerEmail || '').toLowerCase().trim();
   const self = editor.email && ownerEmail ? editor.email === ownerEmail : editor.name === owner;
   const whose = self ? 'their' : `${owner}'s`;

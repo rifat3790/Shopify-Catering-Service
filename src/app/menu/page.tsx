@@ -55,6 +55,7 @@ function MenuPageContent() {
   const [dishCategory, setDishCategory] = useState<MenuItemData['category']>('Refreshments');
   const [dishImageUrl, setDishImageUrl] = useState('');
   const [dishDescription, setDishDescription] = useState('');
+  const [savingDish, setSavingDish] = useState(false);
 
   const isSuperOrAdmin = user?.role === 'super_admin' || user?.role === 'admin';
 
@@ -149,8 +150,9 @@ function MenuPageContent() {
 
   const handleSaveDish = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!dishName.trim() || dishPrice <= 0) return;
+    if (!dishName.trim() || dishPrice <= 0 || savingDish) return;
 
+    setSavingDish(true);
     try {
       if (editingItem) {
         const res = await fetch('/api/menu', {
@@ -166,21 +168,27 @@ function MenuPageContent() {
             description: dishDescription,
           }),
         });
-        if (res.ok) {
-          setMenuItems(prev => {
-            const next = prev.map(m => m._id === editingItem._id ? {
-              ...m,
-              name: dishName,
-              nameBn: dishNameBn || dishName,
-              price: Number(dishPrice),
-              category: dishCategory,
-              imageUrl: dishImageUrl,
-              description: dishDescription,
-            } : m);
-            setClientCache('menu_items', next);
-            return next;
-          });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.success) {
+          toast.error(json.error || `Failed to update dish (${res.status})`, 'Save Failed');
+          return;
         }
+        const savedItem = json.data || {
+          ...editingItem,
+          name: dishName,
+          nameBn: dishNameBn || dishName,
+          price: Number(dishPrice),
+          category: dishCategory,
+          imageUrl: dishImageUrl,
+          description: dishDescription,
+        };
+        setMenuItems(prev => {
+          const next = prev.map(m => m._id === editingItem._id ? savedItem : m);
+          setClientCache('menu_items', next);
+          return next;
+        });
+        toast.success(language === 'bn' ? 'মেনু আইটেম আপডেট হয়েছে!' : 'Dish updated successfully!', 'Saved');
+        setIsDishModalOpen(false);
       } else {
         const res = await fetch('/api/menu', {
           method: 'POST',
@@ -195,20 +203,23 @@ function MenuPageContent() {
             isAvailable: true,
           }),
         });
-        if (res.ok) {
-          const json = await res.json();
-          if (json.data) {
-            setMenuItems(prev => {
-              const next = [json.data, ...prev];
-              setClientCache('menu_items', next);
-              return next;
-            });
-          }
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.success || !json.data) {
+          toast.error(json.error || `Failed to add dish (${res.status})`, 'Save Failed');
+          return;
         }
+        setMenuItems(prev => {
+          const next = [json.data, ...prev];
+          setClientCache('menu_items', next);
+          return next;
+        });
+        toast.success(language === 'bn' ? 'নতুন খাবার মেনুতে যুক্ত হয়েছে!' : 'New dish added to menu!', 'Dish Added');
+        setIsDishModalOpen(false);
       }
-      setIsDishModalOpen(false);
-    } catch (e) {
-      console.error(e);
+    } catch (e: any) {
+      toast.error(e?.message || 'Error saving dish', 'Save Failed');
+    } finally {
+      setSavingDish(false);
     }
   };
 
@@ -216,7 +227,8 @@ function MenuPageContent() {
     if (!id) return;
     try {
       const res = await fetch(`/api/menu?id=${id}`, { method: 'DELETE' });
-      if (res.ok) {
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.success !== false) {
         setMenuItems(prev => {
           const next = prev.filter(m => m._id !== id);
           setClientCache('menu_items', next);
@@ -226,13 +238,16 @@ function MenuPageContent() {
           language === 'bn' ? 'মেনু আইটেমটি সফলভাবে মুছে ফেলা হয়েছে!' : 'Dish removed from menu successfully!',
           'Dish Removed'
         );
+      } else {
+        toast.error(json.error || 'Failed to remove dish', 'Error');
       }
-    } catch (e) {
-      toast.error('Failed to remove dish', 'Error');
+    } catch (e: any) {
+      toast.error(e?.message || 'Failed to remove dish', 'Error');
     }
   };
 
   const handleToggleAvailable = async (item: MenuItemData) => {
+    const prevSnapshot = menuItems;
     const nextState = !item.isAvailable;
     setMenuItems(prev => {
       const next = prev.map(m => m._id === item._id ? { ...m, isAvailable: nextState } : m);
@@ -240,13 +255,21 @@ function MenuPageContent() {
       return next;
     });
     try {
-      await fetch('/api/menu', {
+      const res = await fetch('/api/menu', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: item._id, isAvailable: nextState }),
       });
-    } catch (e) {
-      console.error(e);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        setMenuItems(prevSnapshot);
+        setClientCache('menu_items', prevSnapshot);
+        toast.error(json.error || 'Could not update availability', 'Update Failed');
+      }
+    } catch (e: any) {
+      setMenuItems(prevSnapshot);
+      setClientCache('menu_items', prevSnapshot);
+      toast.error(e?.message || 'Could not update availability', 'Update Failed');
     }
   };
 
@@ -568,9 +591,10 @@ function MenuPageContent() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-amber-600 text-slate-950 font-bold text-xs"
+                  disabled={savingDish}
+                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-amber-600 text-slate-950 font-bold text-xs disabled:opacity-60"
                 >
-                  সংরক্ষণ করুন
+                  {savingDish ? 'Saving...' : 'সংরক্ষণ করুন'}
                 </button>
               </div>
             </form>

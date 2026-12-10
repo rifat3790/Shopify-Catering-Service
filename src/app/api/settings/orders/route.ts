@@ -7,6 +7,7 @@ import { sendOrderClosedAndTableReport, getBangladeshTimeInfo } from '@/lib/tele
 import { OrderControlData, DEFAULT_ORDER_CONTROL, evaluateOrderAllowed } from '@/lib/orderControl';
 import { markChanged } from '@/lib/liveSyncServer';
 import { createNotification } from '@/lib/notificationService';
+import { runAfterResponse } from '@/lib/runAfterResponse';
 
 const DEFAULT_SETTINGS = DEFAULT_ORDER_CONTROL;
 
@@ -114,52 +115,48 @@ export async function POST(request: Request) {
       if (fbPrev) prevSettings = { ...DEFAULT_SETTINGS, ...fbPrev };
     }
 
-    await fbSetSetting('order_control', newSettings).catch(() => {});
-
     const wasAllowed = evaluateOrderAllowed(prevSettings).allowed;
     const isNowAllowed = newEval.allowed;
-
-    // Tell everyone when an admin opens or closes ordering
-    if (wasAllowed !== isNowAllowed) {
-      await createNotification({
-        type: isNowAllowed ? 'orders_open' : 'orders_closed',
-        title: isNowAllowed ? 'Ordering is open' : 'Ordering is closed',
-        message: isNowAllowed
-          ? `Orders are open now — place yours before ${displayTime}.`
-          : 'Ordering has been closed for today.',
-        link: '/orders',
-      });
-    }
-
-    const { todayStr } = getBangladeshTimeInfo();
-
-    // If orders JUST CLOSED (either manually disabled OR dailyCutoffTime changed so it's now past cutoff!),
-    // IMMEDIATELY await sending Telegram Closed notification + today's full Order Table PNG!
-    if (db && Setting) {
-      if (wasAllowed && !isNowAllowed) {
-        // Atomic claim so a concurrent scheduler run cannot send the same report twice
-        const claimed = await Setting.findOneAndUpdate(
-          { key: 'telegram_settings', 'value.lastCutoffReportDate': { $ne: todayStr } },
-          { $set: { 'value.lastCutoffReportDate': todayStr } },
-          { new: true }
-        ).catch(() => null);
-        if (claimed) {
-          await sendOrderClosedAndTableReport(false, todayStr).catch((err) =>
-            console.warn('Telegram close alert warning:', err)
-          );
-        }
-      } else if (!wasAllowed && isNowAllowed) {
-        // Re-opened orders for today: clear cutoff lock so closing again later triggers fresh Telegram report
-        await Setting.findOneAndUpdate(
-          { key: 'telegram_settings' },
-          { $set: { 'value.lastCutoffReportDate': '' } }
-        ).catch(() => {});
-      }
-    }
-
     const evaluation = newEval;
 
     await markChanged('settings');
+
+    const { todayStr } = getBangladeshTimeInfo();
+    runAfterResponse(async () => {
+      await fbSetSetting('order_control', newSettings).catch(() => {});
+
+      if (wasAllowed !== isNowAllowed) {
+        await createNotification({
+          type: isNowAllowed ? 'orders_open' : 'orders_closed',
+          title: isNowAllowed ? 'Ordering is open' : 'Ordering is closed',
+          message: isNowAllowed
+            ? `Orders are open now — place yours before ${displayTime}.`
+            : 'Ordering has been closed for today.',
+          link: '/orders',
+        }).catch(() => {});
+      }
+
+      if (db && Setting) {
+        if (wasAllowed && !isNowAllowed) {
+          const claimed = await Setting.findOneAndUpdate(
+            { key: 'telegram_settings', 'value.lastCutoffReportDate': { $ne: todayStr } },
+            { $set: { 'value.lastCutoffReportDate': todayStr } },
+            { new: true }
+          ).catch(() => null);
+          if (claimed) {
+            await sendOrderClosedAndTableReport(false, todayStr).catch((err) =>
+              console.warn('Telegram close alert warning:', err)
+            );
+          }
+        } else if (!wasAllowed && isNowAllowed) {
+          await Setting.findOneAndUpdate(
+            { key: 'telegram_settings' },
+            { $set: { 'value.lastCutoffReportDate': '' } }
+          ).catch(() => {});
+        }
+      }
+    });
+
     return NextResponse.json({
       success: true,
       data: {

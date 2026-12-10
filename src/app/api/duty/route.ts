@@ -12,6 +12,7 @@ import { notifyDutyIfDue } from '@/lib/telegramService';
 import { markChanged } from '@/lib/liveSyncServer';
 import { createNotification } from '@/lib/notificationService';
 import { pushDutyAssigned, pushDutyMovedAway } from '@/lib/dutyPush';
+import { runAfterResponse } from '@/lib/runAfterResponse';
 
 // GET: fetch duties (all or for a specific date)
 export async function GET(request: Request) {
@@ -83,20 +84,19 @@ export async function POST(request: Request) {
       tasks,
     });
 
-    // Telegram alert: sent now if the duty is for today (once per assignee); future duties are sent on their day by the scheduler
-    await notifyDutyIfDue(duty).catch((e) => console.warn('Telegram duty notify skipped:', e));
-    // Browser push (outside the site, even when it is closed) straight to the selected member
-    await pushDutyAssigned(duty).catch((e) => console.warn('Duty push skipped:', e));
-
     await markChanged('duty');
-    await createNotification({
-      type: 'duty',
-      title: 'Catering duty assigned',
-      message: `${duty.assignedUserName} is on catering duty for ${date}`,
-      actorName: duty.assignedUserName,
-      actorEmail: duty.assignedUserEmail,
-      actorAvatar: duty.assignedUserAvatar || '',
-      link: '/user',
+    runAfterResponse(async () => {
+      await notifyDutyIfDue(duty).catch((e) => console.warn('Telegram duty notify skipped:', e));
+      await pushDutyAssigned(duty).catch((e) => console.warn('Duty push skipped:', e));
+      await createNotification({
+        type: 'duty',
+        title: 'Catering duty assigned',
+        message: `${duty.assignedUserName} is on catering duty for ${date}`,
+        actorName: duty.assignedUserName,
+        actorEmail: duty.assignedUserEmail,
+        actorAvatar: duty.assignedUserAvatar || '',
+        link: '/user',
+      });
     });
     return NextResponse.json({
       success: true,
@@ -183,23 +183,24 @@ export async function PUT(request: Request) {
     const sameMember =
       (previous.assignedUserEmail || '').toLowerCase() === (updated.assignedUserEmail || '').toLowerCase();
 
+    await markChanged('duty');
     if (!sameMember) {
-      // Today's duty: tell the new member on Telegram right away (de-duplicated per member)
-      await notifyDutyIfDue(updated).catch((e) => console.warn('Telegram duty notify skipped:', e));
-      await pushDutyAssigned(updated).catch((e) => console.warn('Duty push skipped:', e));
-      await pushDutyMovedAway(previous, updated).catch((e) => console.warn('Duty push skipped:', e));
-      await createNotification({
-        type: 'duty',
-        title: 'Catering duty changed',
-        message: `Catering duty for ${updated.date} changed from ${previous.assignedUserName} to ${updated.assignedUserName}`,
-        actorName: updated.assignedUserName,
-        actorEmail: updated.assignedUserEmail,
-        actorAvatar: updated.assignedUserAvatar || '',
-        link: '/user',
-        changes: [{ field: 'name', from: previous.assignedUserName, to: updated.assignedUserName }],
+      runAfterResponse(async () => {
+        await notifyDutyIfDue(updated).catch((e) => console.warn('Telegram duty notify skipped:', e));
+        await pushDutyAssigned(updated).catch((e) => console.warn('Duty push skipped:', e));
+        await pushDutyMovedAway(previous, updated).catch((e) => console.warn('Duty push skipped:', e));
+        await createNotification({
+          type: 'duty',
+          title: 'Catering duty changed',
+          message: `Catering duty for ${updated.date} changed from ${previous.assignedUserName} to ${updated.assignedUserName}`,
+          actorName: updated.assignedUserName,
+          actorEmail: updated.assignedUserEmail,
+          actorAvatar: updated.assignedUserAvatar || '',
+          link: '/user',
+          changes: [{ field: 'name', from: previous.assignedUserName, to: updated.assignedUserName }],
+        });
       });
     }
-    await markChanged('duty');
 
     return NextResponse.json({
       success: true,

@@ -10,6 +10,7 @@
 
 const RETRY_DELAYS_MS = [600];
 const DEFAULT_GET_TIMEOUT_MS = 14000;
+const DEFAULT_WRITE_TIMEOUT_MS = 25000;
 const FAST_FAILURE_THRESHOLD_MS = 6000;
 const RETRY_STATUSES = new Set([500, 502, 503, 504]);
 // Polled endpoints that already re-run on their own schedule
@@ -26,20 +27,33 @@ export function installFetchRetry() {
   const baseFetch: typeof fetch = window.fetch.bind(window);
 
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    let isSameOriginApi = false;
     let retryable = false;
     try {
       const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
       const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const url = new URL(rawUrl, window.location.origin);
+      isSameOriginApi = url.origin === window.location.origin && url.pathname.startsWith('/api/');
       retryable =
+        isSameOriginApi &&
         (method === 'GET' || method === 'HEAD') &&
-        url.origin === window.location.origin &&
-        url.pathname.startsWith('/api/') &&
         !SKIP_PATHS.some((re) => re.test(url.pathname));
     } catch {
+      isSameOriginApi = false;
       retryable = false;
     }
-    if (!retryable) return baseFetch(input, init);
+
+    // Never retry mutations, but enforce a bounded timeout so "Saving..." never spins indefinitely
+    if (!retryable) {
+      if (!isSameOriginApi || init?.signal) return baseFetch(input, init);
+      const controller = new AbortController();
+      const tid = setTimeout(() => controller.abort(new DOMException('Save request timed out. Please try again.', 'TimeoutError')), DEFAULT_WRITE_TIMEOUT_MS);
+      try {
+        return await baseFetch(input, { ...init, signal: controller.signal });
+      } finally {
+        clearTimeout(tid);
+      }
+    }
 
     for (let attempt = 0; ; attempt++) {
       const req = input instanceof Request ? input.clone() : input;

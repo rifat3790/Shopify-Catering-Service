@@ -70,7 +70,7 @@ export default function GlobalCallManager() {
     };
 
     checkIncoming();
-    const interval = setInterval(checkIncoming, 1500);
+    const interval = setInterval(checkIncoming, 4000);
     return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.uid, user?.email, isChatPage, isAudioCallOpen]);

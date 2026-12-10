@@ -83,7 +83,7 @@ export function useLiveRefresh(
   refetch: () => unknown | Promise<unknown>,
   options: LiveRefreshOptions = {}
 ) {
-  const { enabled = true, settleMs = 4500 } = options;
+  const { enabled = true, settleMs = 0 } = options;
   const refetchRef = useRef(refetch);
   refetchRef.current = refetch;
   const topicsKey = topics.slice().sort().join(',');

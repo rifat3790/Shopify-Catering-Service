@@ -5,6 +5,7 @@ import { connectToDatabase } from '@/lib/mongodb';
 import Order from '@/lib/models/Order';
 import { fbFindOrder } from '@/lib/firebaseDb';
 import { markChanged } from '@/lib/liveSyncServer';
+import { runAfterResponse } from '@/lib/runAfterResponse';
 import { notifyOrderUpdated, notifyOrderDeleted, findOrderSnapshot } from '@/lib/notificationService';
 
 export async function GET(
@@ -42,14 +43,22 @@ export async function PUT(
     if (who instanceof NextResponse) return who;
     const body = await request.json();
     const safeUpdates = stripPrivilegedOrderFields(who, body);
-    const editorMeta = await resolveEditorMetadata(who);
-    const before = await findOrderSnapshot(id);
+    const [editorMeta, before] = await Promise.all([
+      resolveEditorMetadata(who),
+      findOrderSnapshot(id),
+    ]);
     const updated = await updateOrder(id, { ...safeUpdates, ...editorMeta });
     if (!updated) {
       return NextResponse.json({ success: false, error: 'Order not found' }, { status: 404 });
     }
     await markChanged('orders', 'users');
-    await notifyOrderUpdated(before, updated, safeUpdates, who.email);
+    runAfterResponse(() =>
+      notifyOrderUpdated(before, updated, safeUpdates, who.email, {
+        name: editorMeta.lastEditedByName,
+        email: editorMeta.lastEditedByEmail,
+        avatar: editorMeta.lastEditedByAvatar,
+      })
+    );
     return NextResponse.json({ success: true, data: updated });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
@@ -70,7 +79,7 @@ export async function DELETE(
       return NextResponse.json({ success: false, error: 'Order not found or already deleted' }, { status: 404 });
     }
     await markChanged('orders', 'users');
-    await notifyOrderDeleted(snapshot);
+    runAfterResponse(() => notifyOrderDeleted(snapshot));
     return NextResponse.json({ success: true, message: 'Order deleted successfully' });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

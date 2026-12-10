@@ -92,8 +92,14 @@ export default function OrderControlCard() {
         }),
       });
 
-      const json = await res.json();
-      if (json.success && json.data) {
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.success && json.data) {
+        loadedRef.current = {
+          ordersEnabled: Boolean(json.data.ordersEnabled),
+          dailyCutoffTime: json.data.dailyCutoffTime || dailyCutoffTime,
+          cutoffEnabled: Boolean(json.data.cutoffEnabled),
+          noticeMessageBn: json.data.noticeMessageBn || noticeMessageBn,
+        };
         setIsOrderAllowedNow(Boolean(json.data.isOrderAllowedNow));
         setEvaluation(json.data.evaluation);
         if (typeof window !== 'undefined') {

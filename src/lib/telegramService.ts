@@ -171,7 +171,11 @@ export async function saveTelegramSettings(
     result = merged as TelegramSettingsData;
   }
 
-  await fbSetSetting('telegram_settings', result).catch(() => {});
+  if (mongoSaved) {
+    fbSetSetting('telegram_settings', result).catch(() => {});
+  } else {
+    await fbSetSetting('telegram_settings', result).catch(() => {});
+  }
   return result;
 }
 

@@ -98,6 +98,7 @@ function SuperAdminDashboardContent() {
   const [balanceAmount, setBalanceAmount] = useState<number>(500);
   const [dueAction, setDueAction] = useState<'set' | 'add' | 'deduct' | 'clear'>('set');
   const [dueAmount, setDueAmount] = useState<number>(0);
+  const [savingBalance, setSavingBalance] = useState(false);
 
   // User Audit Logs State
   const [auditLogs, setAuditLogs] = useState<UserAuditLog[]>([]);
@@ -314,10 +315,11 @@ function SuperAdminDashboardContent() {
 
   const handleBalanceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!balanceModalUser) return;
+    if (!balanceModalUser || savingBalance) return;
 
+    setSavingBalance(true);
     try {
-      const payload: any = { userId: balanceModalUser.id };
+      const payload: any = { userId: balanceModalUser.id, email: balanceModalUser.email };
       if (manageMode === 'due') {
         payload.dueAmount = dueAmount;
         payload.dueAction = dueAction;
@@ -331,10 +333,14 @@ function SuperAdminDashboardContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success && json.data) {
-          setUsers(prev => prev.map(u => u.id === balanceModalUser.id ? json.data : u));
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.success) {
+        if (json.data) {
+          setUsers(prev => {
+            const next = prev.map(u => u.id === balanceModalUser.id ? json.data : u);
+            setClientCache('members_list', next);
+            return next;
+          });
           toast.success(
             manageMode === 'due'
               ? `${balanceModalUser.name}-এর বকেয়া হিসাব সফলভাবে আপডেট হয়েছে!`
@@ -346,10 +352,12 @@ function SuperAdminDashboardContent() {
         }
         setBalanceModalUser(null);
       } else {
-        toast.error('Failed to update balance or due', 'Error');
+        toast.error(json.error || `Failed to update balance or due (${res.status})`, 'Error');
       }
     } catch (e: any) {
       toast.error(e.message || 'Error updating balance', 'Failed');
+    } finally {
+      setSavingBalance(false);
     }
   };
 
@@ -2136,13 +2144,14 @@ function SuperAdminDashboardContent() {
                     </button>
                     <button
                       type="submit"
-                      className={`px-5 py-2 rounded-xl font-bold text-xs shadow-lg ${
+                      disabled={savingBalance}
+                      className={`px-5 py-2 rounded-xl font-bold text-xs shadow-lg disabled:opacity-60 ${
                         balanceAction === 'deduct'
                           ? 'bg-rose-600 text-white hover:bg-rose-500'
                           : 'bg-gradient-to-r from-emerald-600 to-amber-600 text-slate-950 font-bold'
                       }`}
                     >
-                      {balanceAction === 'add' ? 'ব্যালেন্স যোগ করুন' : (balanceAction === 'deduct' ? 'ব্যালেন্স কর্তন করুন' : 'ব্যালেন্স পরিবর্তন করুন')}
+                      {savingBalance ? 'Saving...' : balanceAction === 'add' ? 'ব্যালেন্স যোগ করুন' : (balanceAction === 'deduct' ? 'ব্যালেন্স কর্তন করুন' : 'ব্যালেন্স পরিবর্তন করুন')}
                     </button>
                   </div>
                 </form>
@@ -2276,9 +2285,10 @@ function SuperAdminDashboardContent() {
                     </button>
                     <button
                       type="submit"
-                      className="px-5 py-2 rounded-xl font-bold text-xs shadow-lg bg-rose-600 hover:bg-rose-500 text-white transition-all hover:scale-105"
+                      disabled={savingBalance}
+                      className="px-5 py-2 rounded-xl font-bold text-xs shadow-lg bg-rose-600 hover:bg-rose-500 text-white transition-all hover:scale-105 disabled:opacity-60"
                     >
-                      {dueAction === 'clear' ? 'বকেয়া সম্পূর্ণ ক্লিয়ার করুন' : 'বকেয়া আপডেট করুন'}
+                      {savingBalance ? 'Saving...' : dueAction === 'clear' ? 'বকেয়া সম্পূর্ণ ক্লিয়ার করুন' : 'বকেয়া আপডেট করুন'}
                     </button>
                   </div>
                 </form>

@@ -106,59 +106,61 @@ function TrackerContent() {
   }, [orders]);
 
   const handleCreateOrder = async (orderData: Partial<OrderData>) => {
-    try {
-      const res = await fetch('/api/orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(orderData)
-      });
-      const data = await res.json();
-      if (data.success) {
-        toast.success(
-          language === 'bn' ? 'অর্ডার সফলভাবে ডাটাবেজে যুক্ত হয়েছে!' : 'Order created successfully!',
-          'Order Added 🎉'
-        );
-        clearClientCache();
-        await fetchTrackerData();
-      } else {
-        toast.error(data.error || 'Failed to create order', 'Error');
-      }
-    } catch (err: any) {
-      toast.error(err.message || 'Error creating order', 'Failed');
+    const res = await fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(orderData),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || `Failed to create order (${res.status})`);
     }
+    clearClientCache('orders_list');
+    clearClientCache('members_list');
+    fetchTrackerData();
   };
 
   const handleUpdateStatus = async (id: string, newStatus: OrderData['status']) => {
+    const prevSnapshot = orders;
     setOrders(prev => prev.map(o => (o._id === id || o.orderNumber === id) ? { ...o, status: newStatus } : o));
     try {
-      const res = await fetch(`/api/orders/${id}`, {
+      const res = await fetch(`/api/orders/${encodeURIComponent(id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newStatus })
+        body: JSON.stringify({ status: newStatus }),
       });
-      if (res.ok) {
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.success !== false) {
         toast.success(`Order status updated to ${newStatus}`, 'Status Updated');
+        clearClientCache('orders_list');
         fetchTrackerData();
       } else {
-        toast.error('Failed to update status', 'Error');
+        setOrders(prevSnapshot);
+        toast.error(json.error || 'Failed to update status', 'Error');
       }
     } catch (e: any) {
+      setOrders(prevSnapshot);
       toast.error(e.message || 'Error updating status', 'Failed');
     }
   };
 
   const handleDeleteOrder = async (id: string) => {
+    const prevSnapshot = orders;
     setOrders(prev => prev.filter(o => o._id !== id && o.orderNumber !== id));
     try {
-      const res = await fetch(`/api/orders/${id}`, { method: 'DELETE' });
-      if (res.ok) {
+      const res = await fetch(`/api/orders/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.success !== false) {
         toast.success('Order removed from tracker', 'Order Deleted');
-        clearClientCache();
+        clearClientCache('orders_list');
+        clearClientCache('members_list');
         fetchTrackerData();
       } else {
-        toast.error('Failed to delete order', 'Error');
+        setOrders(prevSnapshot);
+        toast.error(json.error || 'Failed to delete order', 'Error');
       }
     } catch (err: any) {
+      setOrders(prevSnapshot);
       toast.error(err.message || 'Error deleting order', 'Failed');
     }
   };

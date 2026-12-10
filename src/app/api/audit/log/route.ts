@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireAdmin, requireUser } from '@/lib/serverAuth';
 import { recordAuditLog, getAuditLogs, clearAuditLogs } from '@/lib/dataStore';
 import { markChanged } from '@/lib/liveSyncServer';
+import { runAfterResponse } from '@/lib/runAfterResponse';
 
 export async function POST(request: Request) {
   const __auth = await requireUser(request);
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
       timestamp: new Date().toISOString(),
     });
 
-    await markChanged('audit');
+    runAfterResponse(() => markChanged('audit'));
     return NextResponse.json({ success: true, data: log });
   } catch (error: any) {
     return NextResponse.json(

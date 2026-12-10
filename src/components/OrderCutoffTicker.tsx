@@ -74,7 +74,7 @@ export default function OrderCutoffTicker() {
     const statusTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       fetchStatus();
-    }, 20000);
+    }, 45000);
     const onVisible = () => { if (!document.hidden) fetchStatus(); };
     document.addEventListener('visibilitychange', onVisible);
     return () => {

@@ -59,6 +59,7 @@ export function setClientCache<T = any>(key: string, data: T): void {
   const entry: CacheEntry<T> = { data, timestamp: Date.now() };
   memoryCache.set(key, entry);
   const serialized = JSON.stringify(entry);
+  if (serialized.length > 1_800_000) return;
 
   try {
     sessionStorage.setItem(`sc_cache_${key}`, serialized);

@@ -148,11 +148,13 @@ function AdminPageContent() {
   const [dishPrice, setDishPrice] = useState<number>(20);
   const [dishCategory, setDishCategory] = useState<MenuItemData['category']>('Refreshments');
   const [dishImageUrl, setDishImageUrl] = useState('');
+  const [savingDish, setSavingDish] = useState(false);
 
   // Balance modal for Admin (Add, Deduct, Set)
   const [balanceModalUser, setBalanceModalUser] = useState<UserRecord | null>(null);
   const [balanceAction, setBalanceAction] = useState<'add' | 'deduct' | 'set'>('add');
   const [balanceAmount, setBalanceAmount] = useState<number>(500);
+  const [savingBalance, setSavingBalance] = useState(false);
 
   const fetchAdminData = async () => {
     try {
@@ -317,16 +319,26 @@ function AdminPageContent() {
   useLiveRefresh(['duty'], () => fetchDuties(true));
 
   const handleUpdateStatus = async (id: string, newStatus: OrderData['status']) => {
-    setOrders(prev => prev.map(o => (o._id === id) ? { ...o, status: newStatus } : o));
+    const prevSnapshot = orders;
+    setOrders(prev => prev.map(o => (o._id === id || o.orderNumber === id) ? { ...o, status: newStatus } : o));
     try {
-      await fetch(`/api/orders/${id}`, {
+      const res = await fetch(`/api/orders/${encodeURIComponent(id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: newStatus })
       });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.success === false) {
+        setOrders(prevSnapshot);
+        toast.error(json.error || 'Failed to update order status', 'Update Failed');
+        return;
+      }
+      clearClientCache('orders_list');
+      toast.success(`Status updated to ${newStatus}`, 'Updated');
       fetchAdminData();
-    } catch (e) {
-      console.error(e);
+    } catch (e: any) {
+      setOrders(prevSnapshot);
+      toast.error(e?.message || 'Network error updating status', 'Update Failed');
     }
   };
 
@@ -355,8 +367,9 @@ function AdminPageContent() {
 
   const handleCreateDish = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!dishName.trim() || dishPrice <= 0) return;
+    if (!dishName.trim() || dishPrice <= 0 || savingDish) return;
 
+    setSavingDish(true);
     try {
       const res = await fetch('/api/menu', {
         method: 'POST',
@@ -370,17 +383,26 @@ function AdminPageContent() {
           isAvailable: true,
         })
       });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.data) setMenuItems(prev => [json.data, ...prev]);
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.success && json.data) {
+        setMenuItems(prev => {
+          const next = [json.data, ...prev];
+          setClientCache('menu_items', next);
+          return next;
+        });
+        toast.success(language === 'bn' ? 'নতুন খাবার মেনুতে যুক্ত হয়েছে!' : 'New dish added!', 'Dish Saved');
         setIsDishModalOpen(false);
         setDishName('');
         setDishNameBn('');
         setDishPrice(20);
         setDishImageUrl('');
+      } else {
+        toast.error(json.error || `Failed to save dish (${res.status})`, 'Save Failed');
       }
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      toast.error(err?.message || 'Error saving dish', 'Save Failed');
+    } finally {
+      setSavingDish(false);
     }
   };
 
@@ -412,29 +434,40 @@ function AdminPageContent() {
 
   const handleBalanceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!balanceModalUser || balanceAmount < 0) return;
+    if (!balanceModalUser || balanceAmount < 0 || savingBalance) return;
 
+    setSavingBalance(true);
     try {
       const res = await fetch('/api/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           userId: balanceModalUser.id,
+          email: balanceModalUser.email,
           balanceAmount: balanceAmount,
           action: balanceAction
         })
       });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success && json.data) {
-          setMembers(prev => prev.map(m => m.id === balanceModalUser.id ? json.data : m));
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.success) {
+        if (json.data) {
+          setMembers(prev => {
+            const next = prev.map(m => m.id === balanceModalUser.id ? json.data : m);
+            setClientCache('members_list', next);
+            return next;
+          });
         } else {
           fetchAdminData();
         }
+        toast.success(`${balanceModalUser.name}-এর ব্যালেন্স আপডেট হয়েছে!`, 'Balance Updated');
         setBalanceModalUser(null);
+      } else {
+        toast.error(json.error || `Failed to update balance (${res.status})`, 'Save Failed');
       }
-    } catch (e) {
-      console.error(e);
+    } catch (e: any) {
+      toast.error(e?.message || 'Error updating balance', 'Save Failed');
+    } finally {
+      setSavingBalance(false);
     }
   };
 
@@ -1123,9 +1156,10 @@ function AdminPageContent() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-amber-600 text-slate-950 font-bold text-xs"
+                  disabled={savingDish}
+                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-amber-600 text-slate-950 font-bold text-xs disabled:opacity-60"
                 >
-                  সংরক্ষণ করুন
+                  {savingDish ? 'Saving...' : 'সংরক্ষণ করুন'}
                 </button>
               </div>
             </form>
@@ -1254,12 +1288,19 @@ function AdminPageContent() {
                 </button>
                 <button
                   type="submit"
-                  className={`px-5 py-2 rounded-xl font-bold text-xs shadow-lg ${balanceAction === 'deduct'
+                  disabled={savingBalance}
+                  className={`px-5 py-2 rounded-xl font-bold text-xs shadow-lg disabled:opacity-60 ${balanceAction === 'deduct'
                     ? 'bg-rose-600 text-white hover:bg-rose-500'
                     : 'bg-gradient-to-r from-emerald-600 to-amber-600 text-slate-950'
                     }`}
                 >
-                  {balanceAction === 'add' ? 'ব্যালেন্স যোগ করুন' : (balanceAction === 'deduct' ? 'ব্যালেন্স কর্তন করুন' : 'ব্যালেন্স পরিবর্তন করুন')}
+                  {savingBalance
+                    ? 'Saving...'
+                    : balanceAction === 'add'
+                    ? 'ব্যালেন্স যোগ করুন'
+                    : balanceAction === 'deduct'
+                    ? 'ব্যালেন্স কর্তন করুন'
+                    : 'ব্যালেন্স পরিবর্তন করুন'}
                 </button>
               </div>
             </form>
@@ -1280,7 +1321,17 @@ function AdminPageContent() {
           if (!res.ok || !json.success) {
             throw new Error(json.error || 'Failed to place order');
           }
-          fetchAdminData();
+          clearClientCache('orders_list');
+          clearClientCache('members_list');
+          if (json.data) {
+            setOrders(prev => {
+              const next = [json.data, ...prev];
+              setClientCache('orders_list', next);
+              return next;
+            });
+          } else {
+            fetchAdminData();
+          }
         }}
       />
 

@@ -40,6 +40,9 @@ export async function POST(request: Request) {
     if (dueAmount !== undefined || dueAction === 'clear') {
       const dAct = dueAction === 'clear' ? 'clear' : (dueAction === 'deduct' ? 'deduct' : (dueAction === 'add' ? 'add' : 'set'));
       const updated = await updateUserDue(idOrEmail, Number(dueAmount) || 0, dAct);
+      if (!updated) {
+        return NextResponse.json({ success: false, error: 'Member not found or database temporarily unavailable' }, { status: 404 });
+      }
       await markChanged('users', 'orders');
       return NextResponse.json({ 
         success: true, 
@@ -50,6 +53,9 @@ export async function POST(request: Request) {
 
     if (status) {
       const updated = await updateUserStatus(idOrEmail, status, email);
+      if (!updated) {
+        return NextResponse.json({ success: false, error: 'Member not found or database temporarily unavailable' }, { status: 404 });
+      }
       await markChanged('users', 'orders');
       return NextResponse.json({ success: true, data: updated, message: `Status updated to ${status}` });
     }
@@ -59,6 +65,9 @@ export async function POST(request: Request) {
         return NextResponse.json({ success: false, error: 'Only the super admin can change roles.' }, { status: 403 });
       }
       const updated = await updateUserRole(idOrEmail, role, email);
+      if (!updated) {
+        return NextResponse.json({ success: false, error: 'Member not found or database temporarily unavailable' }, { status: 404 });
+      }
       await markChanged('users', 'orders');
       return NextResponse.json({ success: true, data: updated, message: `Role updated to ${role}` });
     }
@@ -67,6 +76,9 @@ export async function POST(request: Request) {
     if (amount !== undefined) {
       const act = action === 'deduct' ? 'deduct' : (action === 'set' ? 'set' : 'add');
       const updated = await updateUserBalance(idOrEmail, Number(amount), act);
+      if (!updated) {
+        return NextResponse.json({ success: false, error: 'Member not found or database temporarily unavailable' }, { status: 404 });
+      }
       await markChanged('users', 'orders');
       return NextResponse.json({ 
         success: true, 

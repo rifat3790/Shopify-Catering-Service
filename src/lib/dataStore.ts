@@ -28,6 +28,8 @@ import {
   initialUsers 
 } from './types';
 import { markChanged } from './liveSyncServer';
+import { runAfterResponse } from './runAfterResponse';
+import { filterOrdersByDate, calculateStatsFromOrders, DateFilterType } from './dateFilterUtils';
 import {
   FB_COLLECTIONS,
   fbBatchUpsert,
@@ -124,38 +126,37 @@ export function applyUserOverridesAndUsername(user: UserRecord): UserRecord {
 // Cached Firebase Auth users to prevent throttling Google APIs on every request
 let cachedFbUsers: Array<{ uid: string; email: string; displayName?: string; photoURL?: string; role?: string; createdAt?: string }> = [];
 let lastFbFetch = 0;
+const FB_USERS_TTL = 5 * 60 * 1000;
 
-// High-speed TTL caches to reduce MongoDB Atlas latency by ~100x while remaining 100% dynamic
+// In-flight coalescing prevents duplicate concurrent DB queries on burst page mounts
+// while keeping TTL at 0 so cross-instance edits on serverless never return stale data.
 let cachedUsersResult: UserRecord[] | null = null;
-let lastUsersFetch = 0;
-const USERS_CACHE_TTL = 3000;
+let inFlightUsersPromise: Promise<UserRecord[]> | null = null;
 
 let cachedOrdersResult: OrderData[] | null = null;
-let lastOrdersFetch = 0;
-const ORDERS_CACHE_TTL = 2000;
+let inFlightOrdersPromise: Promise<OrderData[]> | null = null;
 
 let cachedMenuResult: MenuItemData[] | null = null;
-let lastMenuFetch = 0;
-const MENU_CACHE_TTL = 4000;
+let inFlightMenuPromise: Promise<MenuItemData[]> | null = null;
 
 export function invalidateUsersCache() {
-  lastUsersFetch = 0;
   cachedUsersResult = null;
+  inFlightUsersPromise = null;
 }
 
 export function invalidateOrdersCache() {
-  lastOrdersFetch = 0;
   cachedOrdersResult = null;
+  inFlightOrdersPromise = null;
 }
 
 export function invalidateMenuCache() {
-  lastMenuFetch = 0;
   cachedMenuResult = null;
+  inFlightMenuPromise = null;
 }
 
 async function getCachedFbUsers() {
   const now = Date.now();
-  if (cachedFbUsers.length > 0 && (now - lastFbFetch) < 30000) {
+  if (cachedFbUsers.length > 0 && (now - lastFbFetch) < FB_USERS_TTL) {
     return cachedFbUsers;
   }
   try {
@@ -167,38 +168,105 @@ async function getCachedFbUsers() {
   return cachedFbUsers;
 }
 
+/** Syncs any brand-new Firebase Auth accounts into MongoDB asynchronously after a response. */
+async function syncMissingFirebaseUsersInBackground(
+  existingEmailSet: Set<string>,
+  deletedSet: Set<string>
+) {
+  try {
+    const now = Date.now();
+    if (now - lastFbFetch < FB_USERS_TTL) return;
+    const fbUsers = await getCachedFbUsers();
+    if (!User || fbUsers.length === 0) return;
+
+    for (const fb of fbUsers) {
+      if (!fb.email) continue;
+      const emailClean = fb.email.toLowerCase().trim();
+      const uidClean = (fb.uid || '').toLowerCase().trim();
+      if (deletedSet.has(emailClean) || (uidClean && deletedSet.has(uidClean))) continue;
+      if (existingEmailSet.has(emailClean)) continue;
+
+      const isSuper = emailClean === SUPER_ADMIN_EMAIL.toLowerCase();
+      const targetRole = isSuper ? 'super_admin' : (fb.role === 'admin' ? 'admin' : 'user');
+      await User.create({
+        uid: fb.uid,
+        name: fb.displayName || emailClean.split('@')[0],
+        email: emailClean,
+        role: targetRole,
+        balance: 0,
+        currentDue: 0,
+        totalSpent: 0,
+        department: isSuper ? 'Executive Management' : (targetRole === 'admin' ? 'Admin Team' : 'Shopify Member'),
+        avatar: fb.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(fb.displayName || 'Member')}&background=047857&color=fff`,
+        createdAt: fb.createdAt ? new Date(fb.createdAt) : new Date(),
+      }).catch(() => {});
+      existingEmailSet.add(emailClean);
+    }
+  } catch {}
+}
+
 // User Management - ALL REGISTERED USERS (FROM FIREBASE AUTH & DATABASE)
 export async function getAllUsers(): Promise<UserRecord[]> {
-  const now = Date.now();
-  if (cachedUsersResult && (now - lastUsersFetch < USERS_CACHE_TTL)) {
-    return cachedUsersResult;
+  if (inFlightUsersPromise) {
+    return inFlightUsersPromise;
   }
+  const promise = _getAllUsersUncached().finally(() => {
+    if (inFlightUsersPromise === promise) inFlightUsersPromise = null;
+  });
+  inFlightUsersPromise = promise;
+  return promise;
+}
 
-  // 1. Run Firebase users lookup and MongoDB connection in parallel
-  const fbPromise = getCachedFbUsers().catch(() => []);
+async function _getAllUsersUncached(): Promise<UserRecord[]> {
+  const now = Date.now();
+
   let fbUsers: Awaited<ReturnType<typeof getCachedFbUsers>> = [];
-
-  // 2. Try MongoDB
   let mongoDocs: any[] = [];
   let deletedSet = new Set<string>();
+  const orderStatsMap = new Map<string, { totalSpent: number; currentDue: number }>();
+  let orderStatsOk = false;
 
   try {
-    const [resolvedFbUsers, conn] = await Promise.all([fbPromise, connectToDatabase()]);
-    fbUsers = resolvedFbUsers;
+    const conn = await connectToDatabase();
     if (!conn) throw new DatabaseUnavailableError();
 
-    // Read deleted_users tombstone list and User docs in parallel
-    const [delDoc, rawDocs] = await Promise.all([
+    // Fetch tombstones, users, and lean order financials in ONE parallel MongoDB round-trip
+    const [delDoc, rawDocs, rawOrderStats] = await Promise.all([
       Setting ? Setting.findOne({ key: 'deleted_users' }).lean().catch(() => null) : Promise.resolve(null),
       User ? User.find().sort({ createdAt: -1 }).lean() : Promise.resolve([]),
+      Order
+        ? Order.find({ status: { $ne: 'Cancelled' } })
+            .select('customerEmail userId customerName totalBill paidAmount changeDue status')
+            .lean()
+            .catch(() => null)
+        : Promise.resolve(null),
     ]);
+
+    if (Array.isArray(rawOrderStats)) {
+      orderStatsOk = true;
+      for (const o of rawOrderStats as any[]) {
+        const mail = (o.customerEmail || '').toLowerCase().trim();
+        const uid = (o.userId || '').toLowerCase().trim();
+        const name = (o.customerName || '').toLowerCase().trim();
+        const bill = Number(o.totalBill) || 0;
+        const isDue = o.status === 'Due' || o.status === 'Partial' || Number(o.changeDue) < 0;
+        const due = isDue ? Math.max(0, bill - (Number(o.paidAmount) || 0)) : 0;
+
+        const keys = [mail, uid, name].filter(Boolean);
+        for (const k of keys) {
+          const current = orderStatsMap.get(k) || { totalSpent: 0, currentDue: 0 };
+          current.totalSpent += bill;
+          current.currentDue += due;
+          orderStatsMap.set(k, current);
+        }
+      }
+    }
 
     if (delDoc && Array.isArray((delDoc as any).value)) {
       deletedSet = new Set((delDoc as any).value.map((x: any) => String(x).toLowerCase().trim()));
     }
 
     if (User && Array.isArray(rawDocs)) {
-      // Filter out tombstoned deleted users
       mongoDocs = rawDocs.filter((d: any) => {
         const mEmail = (d.email || '').toLowerCase().trim();
         const mUid = (d.uid || '').toLowerCase().trim();
@@ -209,47 +277,47 @@ export async function getAllUsers(): Promise<UserRecord[]> {
         return true;
       });
 
-      // Fast in-memory lookup to check for missing Firebase users
       const existingEmailSet = new Set(mongoDocs.map((d: any) => (d.email || '').toLowerCase().trim()));
-      let writeUnavailable = false;
-      
-      for (const fb of fbUsers) {
-        if (!fb.email) continue;
-        const emailClean = fb.email.toLowerCase().trim();
-        const uidClean = (fb.uid || '').toLowerCase().trim();
-
-        if (deletedSet.has(emailClean) || (uidClean && deletedSet.has(uidClean))) {
-          continue;
-        }
-
-        if (!existingEmailSet.has(emailClean)) {
-          if (writeUnavailable) continue;
-          const isSuper = emailClean === SUPER_ADMIN_EMAIL.toLowerCase();
-          const targetRole = isSuper ? 'super_admin' : (fb.role === 'admin' ? 'admin' : 'user');
-          try {
-            const newDoc = await User.create({
-              uid: fb.uid,
-              name: fb.displayName || emailClean.split('@')[0],
-              email: emailClean,
-              role: targetRole,
-              balance: 0,
-              currentDue: 0,
-              totalSpent: 0,
-              department: isSuper ? 'Executive Management' : (targetRole === 'admin' ? 'Admin Team' : 'Shopify Member'),
-              avatar: fb.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(fb.displayName || 'Member')}&background=047857&color=fff`,
-              createdAt: fb.createdAt ? new Date(fb.createdAt) : new Date(),
-            });
-            mongoDocs.push(newDoc.toObject ? newDoc.toObject() : newDoc);
-            existingEmailSet.add(emailClean);
-          } catch (e) {
-            writeUnavailable = true;
+      if (mongoDocs.length === 0) {
+        // Empty MongoDB collection: bootstrap from Firebase Auth synchronously
+        fbUsers = await getCachedFbUsers().catch(() => []);
+        for (const fb of fbUsers) {
+          if (!fb.email) continue;
+          const emailClean = fb.email.toLowerCase().trim();
+          const uidClean = (fb.uid || '').toLowerCase().trim();
+          if (deletedSet.has(emailClean) || (uidClean && deletedSet.has(uidClean))) continue;
+          if (!existingEmailSet.has(emailClean)) {
+            const isSuper = emailClean === SUPER_ADMIN_EMAIL.toLowerCase();
+            const targetRole = isSuper ? 'super_admin' : (fb.role === 'admin' ? 'admin' : 'user');
+            try {
+              const newDoc = await User.create({
+                uid: fb.uid,
+                name: fb.displayName || emailClean.split('@')[0],
+                email: emailClean,
+                role: targetRole,
+                balance: 0,
+                currentDue: 0,
+                totalSpent: 0,
+                department: isSuper ? 'Executive Management' : (targetRole === 'admin' ? 'Admin Team' : 'Shopify Member'),
+                avatar: fb.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(fb.displayName || 'Member')}&background=047857&color=fff`,
+                createdAt: fb.createdAt ? new Date(fb.createdAt) : new Date(),
+              });
+              mongoDocs.push(newDoc.toObject ? newDoc.toObject() : newDoc);
+              existingEmailSet.add(emailClean);
+            } catch {
+              break;
+            }
           }
         }
+      } else if (now - lastFbFetch >= FB_USERS_TTL) {
+        // MongoDB already has users: discover any missing Firebase Auth users cleanly in background
+        runAfterResponse(() => syncMissingFirebaseUsersInBackground(existingEmailSet, deletedSet));
       }
     }
   } catch (err: any) {
     cloudBackupService.setMongoHealthy(false, err?.message);
     console.warn('MongoDB getAllUsers failed, switching to Firebase fallback:', err?.message || err);
+    fbUsers = await getCachedFbUsers().catch(() => []);
 
     const fbDbUsers = await fbGetAllUsers().catch(() => null);
     if (fbDbUsers && fbDbUsers.length > 0) {
@@ -282,7 +350,6 @@ export async function getAllUsers(): Promise<UserRecord[]> {
       const finalizedFb = merged.map((u) => applyUserOverridesAndUsername(u));
       usersCache = finalizedFb;
       cachedUsersResult = finalizedFb;
-      lastUsersFetch = now;
       _lastUsersSource = 'firebase';
       return finalizedFb;
     }
@@ -323,35 +390,6 @@ export async function getAllUsers(): Promise<UserRecord[]> {
 
     _lastUsersSource = 'degraded';
     return [];
-  }
-
-  // Pre-calculate real totalSpent and real currentDue strictly from MongoDB orders
-  // (same rules as recalcCustomerTotals: cancelled orders never count)
-  const orderStatsMap = new Map<string, { totalSpent: number; currentDue: number }>();
-  let orderStatsOk = false;
-  try {
-    if (Order) {
-      const orderDocs = await Order.find({ status: { $ne: 'Cancelled' } }).select('customerEmail userId customerName totalBill paidAmount changeDue status').lean();
-      orderStatsOk = true;
-      for (const o of orderDocs as any[]) {
-        const mail = (o.customerEmail || '').toLowerCase().trim();
-        const uid = (o.userId || '').toLowerCase().trim();
-        const name = (o.customerName || '').toLowerCase().trim();
-        const bill = Number(o.totalBill) || 0;
-        const isDue = o.status === 'Due' || o.status === 'Partial' || Number(o.changeDue) < 0;
-        const due = isDue ? Math.max(0, bill - (Number(o.paidAmount) || 0)) : 0;
-
-        const keys = [mail, uid, name].filter(Boolean);
-        for (const k of keys) {
-          const current = orderStatsMap.get(k) || { totalSpent: 0, currentDue: 0 };
-          current.totalSpent += bill;
-          current.currentDue += due;
-          orderStatsMap.set(k, current);
-        }
-      }
-    }
-  } catch (ordErr) {
-    console.warn("Could not calculate orderStatsMap:", ordErr);
   }
 
   // 3. If MongoDB has records, map them
@@ -400,48 +438,17 @@ export async function getAllUsers(): Promise<UserRecord[]> {
       };
     });
 
-    // Ensure any Firebase user not yet in MongoDB is also included (EXCLUDING deleted users)
-    for (const fb of fbUsers) {
-      if (!fb.email) continue;
-      const emailClean = fb.email.toLowerCase().trim();
-      const uidClean = (fb.uid || '').toLowerCase().trim();
-      if (deletedSet.has(emailClean) || (uidClean && deletedSet.has(uidClean))) {
-        continue;
-      }
-
-      const found = mapped.find(m => m.email.toLowerCase() === emailClean);
-      if (!found) {
-        const isSuper = fb.email.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
-        mapped.push({
-          id: fb.uid,
-          name: fb.displayName || fb.email.split('@')[0],
-          email: fb.email,
-          role: isSuper ? 'super_admin' : 'user',
-          balance: 0,
-          currentDue: 0,
-          totalSpent: 0,
-          department: isSuper ? 'Executive Management' : 'Shopify Member',
-          avatar: fb.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(fb.displayName || 'Member')}&background=047857&color=fff`,
-          phone: '',
-          lastSeen: new Date().toISOString(),
-          isOnline: false,
-          blockedUsers: [],
-          createdAt: fb.createdAt || new Date().toISOString()
-        });
-      }
-    }
-
     const finalized = mapped.map(u => applyUserOverridesAndUsername(u));
     usersCache = finalized;
     cachedUsersResult = finalized;
-    lastUsersFetch = now;
     _lastUsersSource = 'mongodb';
     cloudBackupService.setMongoHealthy(true);
-    mirrorUsersSnapshot(finalized).catch(() => {});
+    runAfterResponse(() => mirrorUsersSnapshot(finalized));
     return finalized;
   }
 
-  // 4. If MongoDB is down or empty, construct from Firebase Auth + usersCache overlay
+  // 4. If MongoDB is empty, return empty or Firebase fallback
+  if (fbUsers.length === 0) fbUsers = await getCachedFbUsers().catch(() => []);
   const combinedList: UserRecord[] = [];
   for (const fb of fbUsers) {
     if (!fb.email) continue;
@@ -477,7 +484,6 @@ export async function getAllUsers(): Promise<UserRecord[]> {
     }
   }
 
-  // Also include any manually added users from usersCache
   for (const c of usersCache) {
     if (!combinedList.some(u => u.email.toLowerCase() === c.email.toLowerCase())) {
       combinedList.push(c);
@@ -487,7 +493,6 @@ export async function getAllUsers(): Promise<UserRecord[]> {
   const finalized = combinedList.map(u => applyUserOverridesAndUsername(u));
   usersCache = finalized;
   cachedUsersResult = finalized;
-  lastUsersFetch = now;
   return finalized;
 }
 
@@ -559,25 +564,7 @@ export async function updateUserProfile(
   const storeKey = cleanEmail || updatedDoc?.email || userIdOrEmail;
   persistentStore.updateUserProfile(storeKey, updates);
 
-  // 3. If Firebase user, update Firebase Auth profile (safe with photoURL format check)
-  try {
-    if (adminAuth) {
-      const targetUid = updatedDoc?.uid || (userIdOrEmail.length > 20 && !userIdOrEmail.includes('@') ? userIdOrEmail : null);
-      if (targetUid) {
-        const fbUpdates: any = {};
-        if (updates.name) fbUpdates.displayName = updates.name;
-        // Firebase strictly requires valid HTTP/HTTPS URL and <= 2048 chars for photoURL (data: URIs are rejected)
-        if (updates.avatar && (updates.avatar.startsWith('http://') || updates.avatar.startsWith('https://')) && updates.avatar.length <= 2000) {
-          fbUpdates.photoURL = updates.avatar;
-        }
-        if (Object.keys(fbUpdates).length > 0) {
-          await adminAuth.updateUser(targetUid, fbUpdates).catch(() => {});
-        }
-      }
-    }
-  } catch (e) {}
-
-  // 4. Update in-memory cache and return finalized record
+  // 3. Update in-memory cache and run Firebase Auth / Firestore mirror asynchronously
   if (updatedDoc) {
     const freshRecord: UserRecord = {
       id: updatedDoc.uid || updatedDoc._id.toString(),
@@ -599,7 +586,22 @@ export async function updateUserProfile(
       (u.id === freshRecord.id || u.email.toLowerCase() === freshRecord.email.toLowerCase()) ? freshRecord : u
     );
     const finalizedProfile = applyUserOverridesAndUsername(freshRecord);
-    fbMirrorUser(finalizedProfile).catch(() => {});
+
+    const targetUid = updatedDoc.uid || (userIdOrEmail.length > 20 && !userIdOrEmail.includes('@') ? userIdOrEmail : null);
+    runAfterResponse(async () => {
+      if (adminAuth && targetUid) {
+        const fbUpdates: any = {};
+        if (updates.name) fbUpdates.displayName = updates.name;
+        if (updates.avatar && (updates.avatar.startsWith('http://') || updates.avatar.startsWith('https://')) && updates.avatar.length <= 2000) {
+          fbUpdates.photoURL = updates.avatar;
+        }
+        if (Object.keys(fbUpdates).length > 0) {
+          await adminAuth.updateUser(targetUid, fbUpdates).catch(() => {});
+        }
+      }
+      await fbMirrorUser(finalizedProfile).catch(() => {});
+    });
+
     return finalizedProfile;
   }
 
@@ -607,19 +609,15 @@ export async function updateUserProfile(
   const fbTarget = await fbFindUser(cleanEmail || userIdOrEmail).catch(() => null);
   if (fbTarget) {
     const updatedFb: UserRecord = applyUserOverridesAndUsername({ ...fbTarget, ...updates });
-    await fbSaveFallbackUser(updatedFb, true).catch(() => {});
+    const fbOk = await fbSaveFallbackUser(updatedFb, true).catch(() => false);
+    if (!fbOk) throw new DatabaseUnavailableError();
     usersCache = usersCache.map(u =>
       (u.id === updatedFb.id || u.email.toLowerCase() === updatedFb.email.toLowerCase()) ? updatedFb : u
     );
     return updatedFb;
   }
 
-  const all = await getAllUsers();
-  return all.find(
-    u => u.id === userIdOrEmail || 
-    (cleanEmail && u.email.toLowerCase() === cleanEmail) || 
-    u.email.toLowerCase() === userIdOrEmail.toLowerCase()
-  ) || null;
+  throw new DatabaseUnavailableError();
 }
 
 export async function getUserById(idOrEmailOrName: string): Promise<UserRecord | null> {
@@ -869,25 +867,24 @@ export async function updateUserRole(
 
       if (doc) {
         lastFbFetch = 0; // Invalidate cached Firebase users
-        // Also update Firebase custom claims if Firebase Admin SDK available
+        // Also update Firebase custom claims asynchronously so role save returns fast
         if (adminAuth) {
           const targetUid = doc.uid || (idOrEmail.length > 20 && !idOrEmail.includes('@') ? idOrEmail : '');
-          if (targetUid) {
+          const docId = doc._id;
+          const docEmail = doc.email;
+          runAfterResponse(async () => {
             try {
-              await adminAuth.setCustomUserClaims(targetUid, { role: newRole });
-            } catch (fbErr) {
-              console.warn('Could not set Firebase custom claims for role:', fbErr);
-            }
-          } else if (doc.email) {
-            try {
-              const fbUser = await adminAuth.getUserByEmail(doc.email);
-              if (fbUser && fbUser.uid) {
-                await adminAuth.setCustomUserClaims(fbUser.uid, { role: newRole });
-                doc.uid = fbUser.uid;
-                await doc.save();
+              if (targetUid) {
+                await adminAuth!.setCustomUserClaims(targetUid, { role: newRole });
+              } else if (docEmail) {
+                const fbUser = await adminAuth!.getUserByEmail(docEmail).catch(() => null);
+                if (fbUser?.uid) {
+                  await adminAuth!.setCustomUserClaims(fbUser.uid, { role: newRole });
+                  await User.updateOne({ _id: docId }, { $set: { uid: fbUser.uid } }).catch(() => {});
+                }
               }
-            } catch (fbErr) {}
-          }
+            } catch {}
+          });
         }
 
         // Also update persistentStore overrides
@@ -1239,21 +1236,30 @@ export async function updateUserBalance(
       const userDoc: any = await User.findOneAndUpdate(query, update as any, { new: true });
       if (userDoc) {
 
-        // Also sync customClaims in Firebase Auth if available
+        // Sync customClaims & cloud mirror asynchronously so wallet updates return immediately
         if (adminAuth) {
-          try {
-            const fbUser = await adminAuth.getUser(userDoc.uid || '').catch(() => 
-              adminAuth.getUserByEmail(userDoc.email).catch(() => null)
-            );
-            if (fbUser) {
-              await adminAuth.setCustomUserClaims(fbUser.uid, {
-                ...(fbUser.customClaims || {}),
-                balance: userDoc.balance,
-                totalSpent: userDoc.totalSpent,
-                role: userDoc.role,
-              });
-            }
-          } catch (e) {}
+          const claimPayload = {
+            uid: userDoc.uid || '',
+            email: userDoc.email,
+            balance: userDoc.balance,
+            totalSpent: userDoc.totalSpent,
+            role: userDoc.role,
+          };
+          runAfterResponse(async () => {
+            try {
+              const fbUser = await adminAuth!.getUser(claimPayload.uid).catch(() =>
+                adminAuth!.getUserByEmail(claimPayload.email).catch(() => null)
+              );
+              if (fbUser) {
+                await adminAuth!.setCustomUserClaims(fbUser.uid, {
+                  ...(fbUser.customClaims || {}),
+                  balance: claimPayload.balance,
+                  totalSpent: claimPayload.totalSpent,
+                  role: claimPayload.role,
+                });
+              }
+            } catch {}
+          });
         }
 
         // Persist to store
@@ -1407,11 +1413,17 @@ export async function updateUserDue(
 
 // Order Management APIs
 export async function getAllOrders(): Promise<OrderData[]> {
-  const now = Date.now();
-  if (cachedOrdersResult && (now - lastOrdersFetch < ORDERS_CACHE_TTL)) {
-    return cachedOrdersResult;
+  if (inFlightOrdersPromise) {
+    return inFlightOrdersPromise;
   }
+  const promise = _getAllOrdersUncached().finally(() => {
+    if (inFlightOrdersPromise === promise) inFlightOrdersPromise = null;
+  });
+  inFlightOrdersPromise = promise;
+  return promise;
+}
 
+async function _getAllOrdersUncached(): Promise<OrderData[]> {
   let lastErr: any = null;
   try {
     const db = await connectToDatabase();
@@ -1449,10 +1461,9 @@ export async function getAllOrders(): Promise<OrderData[]> {
           });
           ordersCache = mapped;
           cachedOrdersResult = mapped;
-          lastOrdersFetch = Date.now();
           _lastOrdersSource = 'mongodb';
           cloudBackupService.setMongoHealthy(true);
-          mirrorOrdersSnapshot(mapped).catch(() => {});
+          runAfterResponse(() => mirrorOrdersSnapshot(mapped));
           return mapped;
         }
       } catch (err: any) {
@@ -1471,7 +1482,6 @@ export async function getAllOrders(): Promise<OrderData[]> {
   if (fbOrders !== null) {
     ordersCache = fbOrders;
     cachedOrdersResult = fbOrders;
-    lastOrdersFetch = Date.now();
     _lastOrdersSource = 'firebase';
     return fbOrders;
   }
@@ -1740,14 +1750,20 @@ export async function createOrder(data: Partial<OrderData>): Promise<OrderData> 
       if (walletCharged && walletUserQuery && User) {
         await User.updateOne(walletUserQuery, { $inc: { balance: totalBill } }).catch(() => {});
       }
-      await fbSaveFallbackOrder(newOrder).catch(() => {});
+      const fbOk = await fbSaveFallbackOrder(newOrder).catch(() => false);
+      if (!fbOk) {
+        throw new DatabaseUnavailableError();
+      }
       if (isWallet && totalBill > 0 && matchedUser) {
         await fbUpdateUserBalance(matchedUser.email || matchedUser.id, totalBill, 'deduct').catch(() => {});
       }
     }
   } else {
     cloudBackupService.setMongoHealthy(false, 'MongoDB unavailable during createOrder');
-    await fbSaveFallbackOrder(newOrder).catch(() => {});
+    const fbOk = await fbSaveFallbackOrder(newOrder).catch(() => false);
+    if (!fbOk) {
+      throw new DatabaseUnavailableError();
+    }
   }
 
   // 3. Credit cash change to wallet (after the order is safely stored)
@@ -1768,7 +1784,11 @@ export async function createOrder(data: Partial<OrderData>): Promise<OrderData> 
   }
 
   persistentStore.saveOrder(newOrder);
-  cloudBackupService.backupOrder(newOrder);
+  if (savedToMongo) {
+    runAfterResponse(() => cloudBackupService.backupOrder(newOrder));
+  } else {
+    cloudBackupService.saveLocalSnapshot();
+  }
   ordersCache = [newOrder, ...ordersCache];
   invalidateOrdersCache();
   invalidateUsersCache();
@@ -1913,7 +1933,7 @@ export async function updateOrder(id: string, updates: Partial<OrderData>): Prom
 
       persistentStore.updateOrder(id, formatted);
       ordersCache = ordersCache.map(o => (o._id === formatted._id) ? formatted : o);
-      cloudBackupService.backupOrder(formatted);
+      runAfterResponse(() => cloudBackupService.backupOrder(formatted));
 
       await recalcCustomerTotals(formatted.customerEmail || '', formatted.userId || '', formatted.customerName || '');
       invalidateOrdersCache();
@@ -1940,7 +1960,10 @@ export async function updateOrder(id: string, updates: Partial<OrderData>): Prom
     updatedAt: new Date().toISOString(),
   } as OrderData;
 
-  await fbSaveFallbackOrder(updatedOrder).catch(() => {});
+  const fbOk = await fbSaveFallbackOrder(updatedOrder).catch(() => false);
+  if (!fbOk) {
+    throw new DatabaseUnavailableError();
+  }
   const walletTarget =
     (fbPrev.customerEmail || '').toLowerCase().trim() ||
     fbPrev.userId ||
@@ -2022,11 +2045,17 @@ export async function deleteOrder(id: string): Promise<boolean> {
 
 // Menu Management APIs
 export async function getAllMenuItems(): Promise<MenuItemData[]> {
-  const now = Date.now();
-  if (cachedMenuResult && (now - lastMenuFetch < MENU_CACHE_TTL)) {
-    return cachedMenuResult;
+  if (inFlightMenuPromise) {
+    return inFlightMenuPromise;
   }
+  const promise = _getAllMenuItemsUncached().finally(() => {
+    if (inFlightMenuPromise === promise) inFlightMenuPromise = null;
+  });
+  inFlightMenuPromise = promise;
+  return promise;
+}
 
+async function _getAllMenuItemsUncached(): Promise<MenuItemData[]> {
   try {
     const db = await connectToDatabase();
     if (db && MenuItem) {
@@ -2037,9 +2066,8 @@ export async function getAllMenuItems(): Promise<MenuItemData[]> {
       })) as unknown as MenuItemData[];
       menuItemsCache = mapped;
       cachedMenuResult = mapped;
-      lastMenuFetch = now;
       _lastMenuSource = 'mongodb';
-      mirrorMenuSnapshot(mapped).catch(() => {});
+      runAfterResponse(() => mirrorMenuSnapshot(mapped));
       return mapped;
     }
   } catch (err) {
@@ -2050,14 +2078,12 @@ export async function getAllMenuItems(): Promise<MenuItemData[]> {
   if (fbItems !== null) {
     menuItemsCache = fbItems;
     cachedMenuResult = fbItems;
-    lastMenuFetch = now;
     _lastMenuSource = 'firebase';
     return fbItems;
   }
 
   const pItems = persistentStore.getMenuItems();
   cachedMenuResult = pItems;
-  lastMenuFetch = now;
   _lastMenuSource = pItems.length > 0 ? 'cache' : 'degraded';
   return pItems;
 }
@@ -2090,9 +2116,12 @@ export async function createMenuItem(data: Partial<MenuItemData>): Promise<MenuI
   }
 
   if (savedMongo) {
-    fbUpsertDoc(FB_COLLECTIONS.menu, newItem._id!, newItem).catch(() => {});
+    runAfterResponse(() => fbUpsertDoc(FB_COLLECTIONS.menu, newItem._id!, newItem));
   } else {
-    await fbUpsertDoc(FB_COLLECTIONS.menu, newItem._id!, { ...newItem, _pendingMongoSync: true }).catch(() => {});
+    const fbOk = await fbUpsertDoc(FB_COLLECTIONS.menu, newItem._id!, { ...newItem, _pendingMongoSync: true }).catch(() => false);
+    if (!fbOk) {
+      throw new DatabaseUnavailableError();
+    }
   }
   persistentStore.saveMenuItem(newItem);
   menuItemsCache = [newItem, ...menuItemsCache];
@@ -2103,45 +2132,51 @@ export async function createMenuItem(data: Partial<MenuItemData>): Promise<MenuI
 
 export async function updateMenuItem(id: string, updates: Partial<MenuItemData>): Promise<MenuItemData | null> {
   invalidateMenuCache();
+  let mongoConnected = false;
   try {
     const db = await connectToDatabase();
     if (db && MenuItem) {
+      mongoConnected = true;
       const isObjectId = id.match(/^[0-9a-fA-F]{24}$/);
       const query = isObjectId ? { _id: id } : { name: id };
       const doc = await MenuItem.findOneAndUpdate(query, updates, { new: true }).lean();
-      if (doc) {
-        const formatted: MenuItemData = {
-          ...doc,
-          _id: (doc as any)._id.toString(),
-        } as unknown as MenuItemData;
-        persistentStore.saveMenuItem(formatted);
-        menuItemsCache = menuItemsCache.map(m => m._id === id ? formatted : m);
-        fbUpsertDoc(FB_COLLECTIONS.menu, formatted._id!, formatted).catch(() => {});
-        return formatted;
-      }
+      if (!doc) return null;
+      const formatted: MenuItemData = {
+        ...doc,
+        _id: (doc as any)._id.toString(),
+      } as unknown as MenuItemData;
+      persistentStore.saveMenuItem(formatted);
+      menuItemsCache = menuItemsCache.map(m => m._id === id ? formatted : m);
+      runAfterResponse(() => fbUpsertDoc(FB_COLLECTIONS.menu, formatted._id!, formatted));
+      return formatted;
     }
   } catch (err) {
+    mongoConnected = false;
     console.error('MongoDB MenuItem.findOneAndUpdate error:', err);
   }
+
+  if (mongoConnected) return null;
 
   const fbList = await fbGetAllMenuItems().catch(() => null);
   const fbCurrent = fbList?.find(m => m._id === id || m.name === id);
   const current = fbCurrent || persistentStore.getMenuItems().find(m => m._id === id);
-  if (current) {
-    const updated = { ...current, ...updates };
-    await fbUpsertDoc(FB_COLLECTIONS.menu, updated._id || id, { ...updated, _pendingMongoSync: true }).catch(() => {});
-    persistentStore.saveMenuItem(updated);
-    menuItemsCache = menuItemsCache.map(m => m._id === id ? updated : m);
-    return updated;
+  if (!current) return null;
+
+  const updated = { ...current, ...updates };
+  const fbOk = await fbUpsertDoc(FB_COLLECTIONS.menu, updated._id || id, { ...updated, _pendingMongoSync: true }).catch(() => false);
+  if (!fbOk) {
+    throw new DatabaseUnavailableError();
   }
-  return null;
+  persistentStore.saveMenuItem(updated);
+  menuItemsCache = menuItemsCache.map(m => m._id === id ? updated : m);
+  return updated;
 }
 
 export async function deleteMenuItem(id: string): Promise<boolean> {
   invalidateMenuCache();
   persistentStore.deleteMenuItem(id);
   menuItemsCache = menuItemsCache.filter(m => m._id !== id);
-  fbDeleteDoc(FB_COLLECTIONS.menu, id).catch(() => {});
+  runAfterResponse(() => fbDeleteDoc(FB_COLLECTIONS.menu, id));
 
   try {
     const db = await connectToDatabase();
@@ -2157,42 +2192,45 @@ export async function deleteMenuItem(id: string): Promise<boolean> {
   return true;
 }
 
-export async function getStatsSummary() {
-  const [orders, users] = await Promise.all([
-    getAllOrders(),
-    getAllUsers()
-  ]);
-  
-  const completedOrders = orders.filter(o => o.status === 'Paid');
-  const activeOrdersCount = orders.filter(o => o.totalBill > 0).length;
-  
-  const totalBill = orders.reduce((acc, curr) => acc + (curr.totalBill || 0), 0);
-  const totalPaid = orders.reduce((acc, curr) => acc + (curr.paidAmount || 0), 0);
-  
-  const totalRefundChange = orders.reduce((acc, curr) => {
-    const diff = (curr.paidAmount || 0) - (curr.totalBill || 0);
-    return diff > 0 ? acc + diff : acc;
-  }, 0);
+export async function getStatsSummary(dateFilter?: DateFilterType) {
+  let orders: Partial<OrderData>[] | null = null;
+  let totalMemberBalance = 0;
 
-  const totalDue = orders.reduce((acc, curr) => {
-    const diff = (curr.totalBill || 0) - (curr.paidAmount || 0);
-    return diff > 0 ? acc + diff : acc;
-  }, 0);
+  try {
+    const db = await connectToDatabase();
+    if (db && Order && User) {
+      const [orderDocs, userDocs] = await Promise.all([
+        Order.find().select('totalBill paidAmount changeDue status orderDate dateString createdAt').lean(),
+        User.find().select('balance').lean(),
+      ]);
+      orders = (orderDocs as any[]).map((d) => ({
+        ...d,
+        _id: d._id?.toString?.() || '',
+        orderDate: d.orderDate?.toISOString?.() || d.orderDate || new Date().toISOString(),
+        createdAt: d.createdAt?.toISOString?.() || d.createdAt || new Date().toISOString(),
+      }));
+      totalMemberBalance = (userDocs as any[]).reduce((acc, u) => acc + (Number(u.balance) || 0), 0);
+    }
+  } catch {
+    orders = null;
+  }
 
-  const totalMemberBalance = users.reduce((acc, curr) => acc + (Number(curr.balance) || 0), 0);
-  const collectionRate = totalBill > 0 ? ((totalPaid / totalBill) * 100).toFixed(1) : "0.0";
+  if (!orders) {
+    const [allOrders, allUsers] = await Promise.all([getAllOrders(), getAllUsers()]);
+    orders = allOrders;
+    totalMemberBalance = allUsers.reduce((acc, u) => acc + (Number(u.balance) || 0), 0);
+  }
+
+  const scopedOrders = dateFilter
+    ? filterOrdersByDate(orders as OrderData[], dateFilter)
+    : (orders as OrderData[]);
+
+  const calculated = calculateStatsFromOrders(scopedOrders, totalMemberBalance);
+  const completedOrdersCount = scopedOrders.filter(o => o.status === 'Paid').length;
 
   return {
-    ordersCount: activeOrdersCount,
-    completedOrdersCount: completedOrders.length,
-    totalOrders: orders.length,
-    totalBill,
-    totalPaid,
-    totalRefundChange,
-    totalDue,
-    totalMemberBalance,
-    collectionRate: `${collectionRate}%`,
-    rawCollectionRate: Number(collectionRate)
+    ...calculated,
+    completedOrdersCount,
   };
 }
 
@@ -3361,7 +3399,14 @@ export async function assignDailyDuty(dutyData: {
     updatedAt: now.toISOString(),
   };
 
-  fbUpsertDoc(FB_COLLECTIONS.duties, assignment.date, assignment).catch(() => {});
+  if (saved) {
+    runAfterResponse(() => fbUpsertDoc(FB_COLLECTIONS.duties, assignment.date, assignment));
+  } else {
+    const fbOk = await fbUpsertDoc(FB_COLLECTIONS.duties, assignment.date, assignment).catch(() => false);
+    if (!fbOk) {
+      throw new DatabaseUnavailableError();
+    }
+  }
 
   const idx = dailyDutiesCache.findIndex(d => d.date === cleanDate);
   if (idx !== -1) {

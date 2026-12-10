@@ -19,6 +19,7 @@ if (!MONGODB_URI) {
 interface MongooseCache {
   conn: typeof mongoose | null;
   promise: Promise<typeof mongoose | null> | null;
+  failedUntil?: number;
 }
 
 declare global {
@@ -26,22 +27,26 @@ declare global {
   var mongooseCache: MongooseCache | undefined;
 }
 
-const cached: MongooseCache = global.mongooseCache || { conn: null, promise: null };
+const cached: MongooseCache = global.mongooseCache || { conn: null, promise: null, failedUntil: 0 };
 if (!global.mongooseCache) {
   global.mongooseCache = cached;
 }
 
 const CONNECT_ATTEMPTS = 2;
+const FAILURE_COOLDOWN_MS = 3000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const opts: mongoose.ConnectOptions = {
   bufferCommands: false,
-  maxPoolSize: 10,
+  // Keep pool compact per serverless lambda so concurrent instances never exhaust Atlas M0 connection limits
+  maxPoolSize: 2,
+  minPoolSize: 0,
+  maxIdleTimeMS: 10000,
   // Read from secondaries seamlessly if primary has a transient TLS/network blip
   readPreference: 'primaryPreferred',
-  connectTimeoutMS: 5000,
-  serverSelectionTimeoutMS: 5000,
-  socketTimeoutMS: 30000,
+  connectTimeoutMS: 3500,
+  serverSelectionTimeoutMS: 3500,
+  socketTimeoutMS: 20000,
   heartbeatFrequencyMS: 10000,
 };
 
@@ -51,26 +56,36 @@ async function openConnection(): Promise<typeof mongoose | null> {
   for (let attempt = 1; attempt <= CONNECT_ATTEMPTS; attempt++) {
     try {
       const state = mongoose.connection.readyState;
-      if (state === 1) return mongoose;
+      if (state === 1) {
+        cached.failedUntil = 0;
+        return mongoose;
+      }
       if (state === 2) {
         // Already connecting (initial connect or driver reconnect): wait for it cleanly
         await Promise.race([
           mongoose.connection.asPromise(),
-          sleep(5500),
+          sleep(4000),
         ]);
       } else {
         if (state === 3) await mongoose.disconnect().catch(() => {});
         await mongoose.connect(MONGODB_URI, opts);
       }
       if (mongoose.connection.readyState === 1) {
+        cached.failedUntil = 0;
         if (attempt > 1) console.log(`✅ MongoDB connected on attempt ${attempt}.`);
         return mongoose;
       }
     } catch (err: any) {
-      console.warn(`❌ MongoDB connect attempt ${attempt}/${CONNECT_ATTEMPTS} failed:`, err?.message || err);
+      const msg = String(err?.message || err);
+      console.warn(`❌ MongoDB connect attempt ${attempt}/${CONNECT_ATTEMPTS} failed:`, msg);
+      // Instant TLS rejection or IP whitelist denial won't succeed 250ms later — fail fast cleanly
+      if (msg.includes('SSL alert') || msg.includes('tlsv1') || msg.includes('whitelist')) {
+        break;
+      }
     }
-    if (attempt < CONNECT_ATTEMPTS) await sleep(250 * attempt);
+    if (attempt < CONNECT_ATTEMPTS) await sleep(200);
   }
+  cached.failedUntil = Date.now() + FAILURE_COOLDOWN_MS;
   return null;
 }
 
@@ -81,7 +96,11 @@ async function openConnection(): Promise<typeof mongoose | null> {
 export async function connectToDatabase(): Promise<typeof mongoose | null> {
   if (mongoose.connection.readyState === 1) {
     cached.conn = mongoose;
+    cached.failedUntil = 0;
     return mongoose;
+  }
+  if (cached.failedUntil && Date.now() < cached.failedUntil) {
+    return null;
   }
   if (!cached.promise) {
     // One shared attempt for all concurrent requests on this instance

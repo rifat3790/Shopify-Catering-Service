@@ -53,8 +53,18 @@ const fbStatus: FirebaseDbStatus = g.__scFbDbStatus || (g.__scFbDbStatus = {
 
 const snapshotTimes: Record<string, number> = g.__scFbSnapshotTimes || (g.__scFbSnapshotTimes = {});
 
-const DISABLED_COOLDOWN_MS = 60 * 1000; // Re-probe automatically 1 min after enabling API in console
+const DISABLED_COOLDOWN_MS = 5 * 60 * 1000; // Wait 5 min between probes when Firestore API is disabled
 const SNAPSHOT_INTERVAL_MS = 10 * 60 * 1000; // Throttled background mirror interval per collection
+const FIRESTORE_OP_TIMEOUT_MS = 2500;
+
+function withFirestoreTimeout<T>(promise: Promise<T>, ms = FIRESTORE_OP_TIMEOUT_MS): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) =>
+      setTimeout(() => reject(new Error(`Firestore operation timed out after ${ms}ms`)), ms)
+    ),
+  ]);
+}
 
 export function getFirebaseDbStatus(): FirebaseDbStatus & { configured: boolean } {
   return {
@@ -181,14 +191,14 @@ export async function fbGetCollection<T = any>(
     if (options?.limit) {
       ref = ref.limit(options.limit);
     }
-    const snap = await ref.get();
+    const snap: any = await withFirestoreTimeout(ref.get(), 4000);
     markFirestoreReady();
     return snap.docs.map((d: any) => d.data() as T);
   } catch (err: any) {
     // If orderBy failed due to missing index or field, retry unordered
     if (options?.orderByField && String(err?.message || '').includes('index')) {
       try {
-        const snap = await db.collection(collectionName).get();
+        const snap: any = await withFirestoreTimeout(db.collection(collectionName).get(), 4000);
         markFirestoreReady();
         return snap.docs.map((d: any) => d.data() as T);
       } catch (e2) {
@@ -206,7 +216,7 @@ export async function fbGetDoc<T = any>(collectionName: string, docId: string): 
   if (!db || !docId) return null;
 
   try {
-    const snap = await db.collection(collectionName).doc(safeDocId(docId)).get();
+    const snap: any = await withFirestoreTimeout(db.collection(collectionName).doc(safeDocId(docId)).get());
     markFirestoreReady();
     return snap.exists ? (snap.data() as T) : null;
   } catch (err) {
@@ -227,10 +237,12 @@ export async function fbUpsertDoc(
   try {
     const clean = sanitizeForFirestore(data);
     if (!clean || typeof clean !== 'object') return false;
-    await db
-      .collection(collectionName)
-      .doc(safeDocId(docId))
-      .set({ ...clean, _fbUpdatedAt: new Date().toISOString() }, { merge });
+    await withFirestoreTimeout(
+      db
+        .collection(collectionName)
+        .doc(safeDocId(docId))
+        .set({ ...clean, _fbUpdatedAt: new Date().toISOString() }, { merge })
+    );
     markFirestoreReady();
     fbStatus.lastMirrorAt = new Date().toISOString();
     return true;
@@ -245,7 +257,7 @@ export async function fbDeleteDoc(collectionName: string, docId: string): Promis
   if (!db || !docId) return false;
 
   try {
-    await db.collection(collectionName).doc(safeDocId(docId)).delete();
+    await withFirestoreTimeout(db.collection(collectionName).doc(safeDocId(docId)).delete());
     markFirestoreReady();
     return true;
   } catch (err) {
@@ -277,7 +289,7 @@ export async function fbBatchUpsert(
         batch.set(docRef, { ...clean, _fbUpdatedAt: nowIso }, { merge: true });
         written++;
       }
-      await batch.commit();
+      await withFirestoreTimeout(batch.commit(), 8000);
     }
     markFirestoreReady();
     fbStatus.lastMirrorAt = nowIso;
@@ -644,7 +656,7 @@ export async function testAndCheckFirestore(): Promise<{
     return { ok: false, status: 'error', error: 'Firebase Admin SDK is not initialized.' };
   }
   try {
-    await db.collection(FB_COLLECTIONS.settings).doc('__probe').get();
+    await withFirestoreTimeout(db.collection(FB_COLLECTIONS.settings).doc('__probe').get(), 4000);
     markFirestoreReady();
 
     const [ordersSnap, usersSnap, menuSnap, dutiesSnap, settingsSnap] = await Promise.all([

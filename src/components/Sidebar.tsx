@@ -9,7 +9,8 @@ import { useToast } from '@/context/ToastContext';
 import ProfileModal from './ProfileModal';
 import QuickOrderModal from './QuickOrderModal';
 import { RoutePermissions, DEFAULT_ROUTE_PERMISSIONS } from '@/lib/types';
-import { getClientCache, setClientCache } from '@/lib/clientCache';
+import { getClientCache, setClientCache, clearClientCache } from '@/lib/clientCache';
+import { notifyLiveChange } from '@/lib/liveSync';
 import { 
   UtensilsCrossed, 
   LayoutDashboard, 
@@ -544,26 +545,18 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
         isOpen={internalOrderOpen}
         onClose={() => setInternalOrderOpen(false)}
         onSubmit={async (data) => {
-          try {
-            const res = await fetch('/api/orders', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(data),
-            });
-            if (res.ok) {
-              toast.success(
-                language === 'bn' 
-                  ? 'অর্ডার সফলভাবে ডাটাবেজে যুক্ত হয়েছে!' 
-                  : 'Order added and saved to database successfully!',
-                'Order Placed 🎉'
-              );
-              setTimeout(() => window.location.reload(), 1200);
-            } else {
-              toast.error('Failed to create order', 'Error');
-            }
-          } catch (e: any) {
-            toast.error(e.message || 'Error creating order', 'Failed');
+          const res = await fetch('/api/orders', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data),
+          });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok || !json.success) {
+            throw new Error(json.error || `Failed to create order (${res.status})`);
           }
+          clearClientCache('orders_list');
+          clearClientCache('members_list');
+          notifyLiveChange('orders', 'users');
         }}
       />
     </>

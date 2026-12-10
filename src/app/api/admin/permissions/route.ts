@@ -6,6 +6,7 @@ import { connectToDatabase } from '@/lib/mongodb';
 import Setting from '@/lib/models/Setting';
 import { fbGetSetting, fbSetSetting } from '@/lib/firebaseDb';
 import { markChanged } from '@/lib/liveSyncServer';
+import { runAfterResponse } from '@/lib/runAfterResponse';
 
 export async function GET() {
   try {
@@ -67,6 +68,7 @@ export async function POST(request: Request) {
 
     const updated = persistentStore.setRoutePermissions(permissions);
 
+    let mongoSaved = false;
     try {
       const db = await connectToDatabase();
       if (db && Setting) {
@@ -75,12 +77,17 @@ export async function POST(request: Request) {
           { key: 'route_permissions', value: permissions },
           { upsert: true, new: true }
         );
+        mongoSaved = true;
       }
     } catch (e) {
       console.warn('MongoDB route_permissions save error:', e);
     }
 
-    await fbSetSetting('route_permissions', permissions).catch(() => {});
+    if (mongoSaved) {
+      runAfterResponse(() => fbSetSetting('route_permissions', permissions));
+    } else {
+      await fbSetSetting('route_permissions', permissions).catch(() => {});
+    }
 
     await markChanged('permissions');
     return NextResponse.json({ success: true, data: updated, message: 'Permissions updated successfully' });

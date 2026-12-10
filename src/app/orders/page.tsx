@@ -125,7 +125,8 @@ function OrdersPageContent() {
       });
       const delJson = await res.json().catch(() => ({}));
       if (res.ok && delJson.success !== false) {
-        clearClientCache();
+        clearClientCache('orders_list');
+        clearClientCache('members_list');
         setOrders(prev => {
           const next = prev.filter(o => (deleteConfirmOrder._id ? o._id !== deleteConfirmOrder._id : o.orderNumber !== targetId));
           setClientCache('orders_list', next);
@@ -777,12 +778,19 @@ function OrdersPageContent() {
           if (!res.ok || !json.success) {
             throw new Error(json.error || (isEditing ? 'Failed to update order' : 'Failed to save order'));
           }
-          clearClientCache();
+          clearClientCache('orders_list');
+          clearClientCache('members_list');
           if (isEditing && json.data) {
             setOrders(prev => {
               const next = prev.map(o =>
                 (o._id === json.data._id) ? json.data : o
               );
+              setClientCache('orders_list', next);
+              return next;
+            });
+          } else if (json.data) {
+            setOrders(prev => {
+              const next = [json.data, ...prev];
               setClientCache('orders_list', next);
               return next;
             });

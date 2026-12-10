@@ -106,26 +106,6 @@ export const cloudBackupService = {
 
       fbMirrorUser(user).catch(() => {});
 
-      // Mirror to Firebase Authentication Custom Claims if adminAuth is initialized
-      if (adminAuth) {
-        try {
-          const fbUser = await adminAuth.getUser(user.id || '').catch(() =>
-            adminAuth.getUserByEmail(user.email).catch(() => null)
-          );
-          if (fbUser) {
-            await adminAuth.setCustomUserClaims(fbUser.uid, {
-              ...(fbUser.customClaims || {}),
-              role: user.role,
-              balance: user.balance,
-              totalSpent: user.totalSpent,
-              backupSyncedAt: new Date().toISOString(),
-            });
-          }
-        } catch (fbErr: any) {
-          // Graceful fallback if network throttled
-        }
-      }
-
       lastBackupTimestamp = new Date().toISOString();
       cloudBackupService.saveLocalSnapshot();
     } catch (err) {
@@ -145,8 +125,9 @@ export const cloudBackupService = {
     }
   },
 
-  // Save atomic snapshot to disk for offline disaster recovery
+  // Save atomic snapshot to disk for offline disaster recovery (skipped on read-only Vercel serverless)
   saveLocalSnapshot: () => {
+    if (process.env.VERCEL) return;
     try {
       const orders = persistentStore.getOrders();
       const menu = persistentStore.getMenuItems();

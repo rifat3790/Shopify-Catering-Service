@@ -22,12 +22,11 @@ if (typeof window !== 'undefined' && !(window as any).__apiAuthFetchInstalled) {
   (window as any).__apiAuthFetchInstalled = true;
   const originalFetch = window.fetch.bind(window);
   const isApiUrl = (url: string) => {
-    if (url.startsWith('/api/')) return true;
     try {
       const u = new URL(url, window.location.href);
-      return u.origin === window.location.origin && u.pathname.startsWith('/api/');
+      return u.origin === window.location.origin && u.pathname.startsWith('/api/') && !u.pathname.startsWith('/api/sync');
     } catch {
-      return false;
+      return url.startsWith('/api/') && !url.startsWith('/api/sync');
     }
   };
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -35,11 +34,14 @@ if (typeof window !== 'undefined' && !(window as any).__apiAuthFetchInstalled) {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (isApiUrl(url)) {
         if (!auth.currentUser && typeof (auth as any).authStateReady === 'function') {
-          await Promise.race([(auth as any).authStateReady(), new Promise((r) => setTimeout(r, 3000))]);
+          await Promise.race([(auth as any).authStateReady(), new Promise((r) => setTimeout(r, 2000))]);
         }
         const current = auth.currentUser;
         if (current) {
-          const token = await current.getIdToken();
+          const token = await Promise.race([
+            current.getIdToken(),
+            new Promise<string>((_, rej) => setTimeout(() => rej(new Error('token_timeout')), 4000)),
+          ]);
           const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
           if (!headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
           return originalFetch(input, { ...init, headers });
