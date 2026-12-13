@@ -82,6 +82,7 @@ interface RosterData {
   today: string;
   me: string;
   canManage: boolean;
+  autoAssignTime: string;
   config: { workingDays: number[]; horizonDays: number; excludedEmails: string[] };
   members: RosterMemberView[];
   days: RosterDayView[];
@@ -124,6 +125,12 @@ function PanelHeader({ icon, title, sub, action }: { icon: React.ReactNode; titl
   );
 }
 
+function addDaysIso(date: string, n: number) {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
 const CACHE_KEY = 'roster_data_v2';
 const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 
@@ -135,6 +142,7 @@ function normalizeRoster(raw: any): RosterData | null {
     today: raw.today,
     me: String(raw.me || '').toLowerCase(),
     canManage: !!raw.canManage,
+    autoAssignTime: String(raw.autoAssignTime || '8:30 AM'),
     config: {
       workingDays: arr<number>(cfg.workingDays),
       horizonDays: Number(cfg.horizonDays) || 14,
@@ -196,6 +204,7 @@ function RosterPageContent() {
   const [data, setData] = useState<RosterData | null>(() => normalizeRoster(getClientCache<RosterData>(CACHE_KEY)));
   const [loading, setLoading] = useState(() => !normalizeRoster(getClientCache<RosterData>(CACHE_KEY)));
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null); // `${action}:${date}`
   const [editing, setEditing] = useState<string | null>(null); // date being edited by admin
   const [exportOpen, setExportOpen] = useState(false);
@@ -209,7 +218,9 @@ function RosterPageContent() {
   const [availabilityFor, setAvailabilityFor] = useState<string | null>(null); // '' = open with first member
   const [forceAssign, setForceAssign] = useState<{ date: string; email: string; message: string } | null>(null);
 
-  const load = async () => {
+  const load = async (manual = false) => {
+    const startedAt = Date.now();
+    if (manual) setRefreshing(true);
     try {
       const res = await fetch(`/api/roster?t=${Date.now()}`, { cache: 'no-store' });
       const json = await res.json().catch(() => null);
@@ -226,6 +237,8 @@ function RosterPageContent() {
       setLoadError(e?.message || 'Failed to load roster');
     } finally {
       setLoading(false);
+      // keep the spinner visible briefly so a fast refresh still gives feedback
+      if (manual) setTimeout(() => setRefreshing(false), Math.max(0, 600 - (Date.now() - startedAt)));
     }
   };
 
@@ -233,7 +246,7 @@ function RosterPageContent() {
     clearClientCache('roster_data'); // drop the pre-v2 cache shape
     load();
   }, []);
-  useLiveRefresh(['duty', 'users'], load);
+  useLiveRefresh(['duty', 'users'], () => load());
 
   const memberByEmail = useMemo(() => new Map((data?.members || []).map((m) => [m.email, m])), [data]);
   const me = data?.me || (user?.email || '').toLowerCase();
@@ -332,8 +345,14 @@ function RosterPageContent() {
                   {bn ? 'সেটিংস' : 'Settings'}
                 </button>
               )}
-              <button onClick={() => load()} title={bn ? 'রিফ্রেশ' : 'Refresh'} aria-label={bn ? 'রিফ্রেশ' : 'Refresh'} className={`${BTN_GHOST} !px-2.5`}>
-                <RefreshCw className="w-4 h-4" />
+              <button
+                onClick={() => load(true)}
+                disabled={refreshing}
+                title={bn ? 'রিফ্রেশ' : 'Refresh'}
+                aria-label={bn ? 'রিফ্রেশ' : 'Refresh'}
+                className={`${BTN_GHOST} !px-2.5 disabled:opacity-70`}
+              >
+                <RefreshCw className={`w-4 h-4 transition-transform ${refreshing ? 'animate-spin text-emerald-500' : ''}`} />
               </button>
             </div>
           </div>
@@ -370,7 +389,11 @@ function RosterPageContent() {
                           </p>
                           <span className={`inline-flex items-center gap-1 mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${tDone ? 'bg-sky-400/20 text-sky-100' : t.kind === 'assigned' ? 'bg-white/15 text-emerald-50' : 'bg-amber-400/20 text-amber-100'}`}>
                             {tDone ? <CheckCircle2 className="w-3 h-3" /> : t.kind === 'assigned' ? <UserCheck className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
-                            {tDone ? (bn ? 'সম্পন্ন' : 'Completed') : t.kind === 'assigned' ? (bn ? 'কনফার্মড — চলছে' : 'Confirmed — in progress') : bn ? 'সাজেস্টেড' : 'Suggested'}
+                            {tDone
+                              ? bn ? 'সম্পন্ন' : 'Completed'
+                              : t.kind === 'assigned'
+                              ? bn ? 'কনফার্মড — চলছে' : 'Confirmed — in progress'
+                              : bn ? `${data.autoAssignTime}-এ অটো অ্যাসাইন` : `Auto-assigned at ${data.autoAssignTime}`}
                           </span>
                         </div>
                         {canComplete && (
@@ -390,28 +413,104 @@ function RosterPageContent() {
                 );
               })()}
 
-              <div className={`${CARD} p-4 sm:p-5`}>
-                <p className={LABEL}>{bn ? 'আমার সিরিয়াল' : 'My serial'}</p>
-                <p className="text-3xl sm:text-4xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-2 leading-none">
-                  {myQueue ? `#${myQueue.serial}` : '—'}
-                  <span className="text-sm text-slate-400 font-bold"> / {data.queue.length}</span>
-                </p>
-                <p className="text-[11px] text-slate-500 mt-2">
-                  {myQueue ? (bn ? `সম্পন্ন ডিউটি: ${myQueue.dutyCount}` : `Completed duties: ${myQueue.dutyCount}`) : bn ? 'আপনি রোটেশনে নেই' : 'You are not in the rotation'}
-                </p>
-              </div>
+              {(() => {
+                const n = data.days.find((d) => d.date > data.today && d.kind !== 'open');
+                const nEmail = n?.kind === 'assigned' ? n.duty?.assignedUserEmail : n?.suggestion?.email;
+                const nName = n?.kind === 'assigned' ? n.duty?.assignedUserName || '' : nameOf(nEmail);
+                const nAvatar = n?.kind === 'assigned' ? n.duty?.assignedUserAvatar : memberByEmail.get(nEmail || '')?.avatar;
+                const after = n ? data.days.filter((d) => d.date > n.date && d.kind !== 'open').slice(0, 3) : [];
+                return (
+                  <div className={`col-span-2 ${CARD} p-4 sm:p-5 relative overflow-hidden`}>
+                    <div className="pointer-events-none absolute -right-12 -top-12 w-40 h-40 rounded-full bg-amber-500/10 blur-2xl" />
+                    <p className={`relative ${LABEL}`}>
+                      {bn ? 'পরবর্তী ডিউটি' : 'Next up'}
+                      {n && ` · ${n.date === addDaysIso(data.today, 1) ? (bn ? 'আগামীকাল' : 'Tomorrow') : wd(n.weekday)}, ${prettyDate(n.date)}`}
+                    </p>
+                    {n ? (
+                      <div className="relative mt-3 flex items-center gap-3.5">
+                        <img src={avatarFor(nName, nAvatar)} alt={nName} className="w-14 h-14 rounded-2xl object-cover ring-2 ring-amber-500/50 shadow-sm" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-lg sm:text-xl font-bold truncate">
+                            {nName}
+                            {nEmail === me && <span className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold"> ({bn ? 'আপনি' : 'you'})</span>}
+                          </p>
+                          <span className={`${CHIP} mt-1 ${n.kind === 'assigned' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'}`}>
+                            {n.kind === 'assigned' ? <UserCheck className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+                            {n.kind === 'assigned' ? (bn ? 'কনফার্মড' : 'Confirmed') : bn ? `${data.autoAssignTime}-এ অটো অ্যাসাইন` : `Auto-assigned at ${data.autoAssignTime}`}
+                          </span>
+                        </div>
+                        {after.length > 0 && (
+                          <div className="hidden sm:flex flex-col items-end gap-1 shrink-0">
+                            <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">{bn ? 'এরপর' : 'Then'}</span>
+                            <div className="flex -space-x-2">
+                              {after.map((d) => {
+                                const e = d.kind === 'assigned' ? d.duty?.assignedUserEmail : d.suggestion?.email;
+                                const nm = d.kind === 'assigned' ? d.duty?.assignedUserName || '' : nameOf(e);
+                                const av = d.kind === 'assigned' ? d.duty?.assignedUserAvatar : memberByEmail.get(e || '')?.avatar;
+                                return (
+                                  <img
+                                    key={d.date}
+                                    src={avatarFor(nm, av)}
+                                    alt={nm}
+                                    title={`${nm} · ${prettyDate(d.date)}`}
+                                    className="w-8 h-8 rounded-lg object-cover ring-2 ring-white dark:ring-slate-900"
+                                  />
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="relative mt-3 text-sm text-slate-500">{bn ? 'কোনো আসন্ন ডিউটি নেই' : 'No upcoming duty'}</p>
+                    )}
+                  </div>
+                );
+              })()}
 
-              <div className={`${CARD} p-4 sm:p-5`}>
-                <p className={LABEL}>{bn ? 'আমার পরের ডিউটি' : 'My next duty'}</p>
-                <p className="text-lg sm:text-xl font-bold mt-2 leading-tight">
-                  {myQueue?.nextDate ? `${wd(new Date(`${myQueue.nextDate}T00:00:00Z`).getUTCDay())}, ${prettyDate(myQueue.nextDate)}` : '—'}
-                </p>
-                {myQueue?.nextKind && (
-                  <span className={`inline-block mt-2 text-[10px] font-bold px-2 py-0.5 rounded-full border ${myQueue.nextKind === 'assigned' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30' : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30'}`}>
-                    {myQueue.nextKind === 'assigned' ? (bn ? 'কনফার্মড' : 'Confirmed') : bn ? 'সাজেস্টেড — গ্রহণ করুন' : 'Suggested — please accept'}
-                  </span>
-                )}
-              </div>
+              {(() => {
+                const doneToday = data.days.some((d) => d.date === data.today && d.kind === 'assigned' && d.duty?.status === 'completed');
+                const stats = [
+                  {
+                    label: bn ? 'আমার সিরিয়াল' : 'My serial',
+                    value: myQueue ? `#${myQueue.serial}` : '—',
+                    suffix: ` / ${data.queue.length}`,
+                    note: myQueue ? (bn ? `সম্পন্ন ডিউটি: ${myQueue.dutyCount}` : `Completed duties: ${myQueue.dutyCount}`) : bn ? 'রোটেশনে নেই' : 'Not in the rotation',
+                    tone: 'text-emerald-600 dark:text-emerald-400',
+                  },
+                  {
+                    label: bn ? 'আমার পরের ডিউটি' : 'My next duty',
+                    value: myQueue?.nextDate ? prettyDate(myQueue.nextDate) : '—',
+                    suffix: myQueue?.nextDate ? ` ${wd(new Date(`${myQueue.nextDate}T00:00:00Z`).getUTCDay())}` : '',
+                    note: myQueue?.nextKind === 'assigned' ? (bn ? 'কনফার্মড' : 'Confirmed') : myQueue?.nextKind ? (bn ? `${data.autoAssignTime}-এ অটো অ্যাসাইন` : `Auto-assigned at ${data.autoAssignTime}`) : '',
+                    tone: 'text-slate-900 dark:text-white',
+                  },
+                  {
+                    label: bn ? 'রোটেশনে' : 'In rotation',
+                    value: String(data.queue.length),
+                    suffix: bn ? ' জন' : ' members',
+                    note: bn ? `এক রাউন্ড = ${data.days.length} কাজের দিন` : `One round = ${data.days.length} working days`,
+                    tone: 'text-sky-600 dark:text-sky-400',
+                  },
+                  {
+                    label: bn ? 'সম্পন্ন হয়নি' : 'Not completed',
+                    value: String(data.unfinished.length),
+                    suffix: '',
+                    note: data.unfinished.length ? (bn ? 'তারা আবার পাবে' : 'They go again next') : doneToday ? (bn ? 'আজকেরটা সম্পন্ন ✓' : "Today's is done ✓") : bn ? 'সব ঠিক আছে' : 'All on track',
+                    tone: data.unfinished.length ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400',
+                  },
+                ];
+                return stats.map((st) => (
+                  <div key={st.label} className={`${CARD} px-4 py-3.5`}>
+                    <p className={LABEL}>{st.label}</p>
+                    <p className={`mt-1.5 text-2xl font-black font-mono leading-none ${st.tone}`}>
+                      {st.value}
+                      <span className="text-xs text-slate-400 font-bold font-sans">{st.suffix}</span>
+                    </p>
+                    {st.note && <p className="text-[11px] text-slate-500 mt-1.5 truncate">{st.note}</p>}
+                  </div>
+                ));
+              })()}
             </div>
 
             {/* My availability */}
@@ -437,7 +536,10 @@ function RosterPageContent() {
               <div className="rounded-2xl p-4 bg-gradient-to-r from-amber-500/15 via-amber-500/5 to-transparent border border-amber-500/40 space-y-3">
                 <p className="text-sm font-bold flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-amber-500" />
-                  {bn ? 'রোটেশন অনুযায়ী আপনাকে সাজেস্ট করা হয়েছে' : 'The rotation suggests you for'}
+                  {bn ? 'আপনার আসন্ন ডিউটি' : 'Your upcoming duty'}
+                  <span className="text-[11px] font-medium text-slate-500">
+                    {bn ? `· সেই দিন ${data.autoAssignTime}-এ অটো অ্যাসাইন হবে` : `· assigned automatically at ${data.autoAssignTime} on the day`}
+                  </span>
                 </p>
                 {myPending.map((d) => (
                   <div key={d.date} className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-white/80 dark:bg-slate-950/60 border border-amber-500/20">
@@ -447,16 +549,13 @@ function RosterPageContent() {
                       </p>
                       {d.suggestion?.source === 'admin' && (
                         <p className="text-[11px] text-slate-500">
-                          {bn ? 'সাজেস্ট করেছেন' : 'Suggested by'} {d.suggestion.pinnedByName || 'Admin'}
+                          {bn ? 'অ্যাডমিন বেছে নিয়েছেন' : 'Picked by'} {d.suggestion.pinnedByName || 'Admin'}
                         </p>
                       )}
                     </div>
                     <div className="flex gap-2">
-                      <button disabled={!!busy} onClick={() => act('accept', d.date)} className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1 disabled:opacity-50">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> {busy === `accept:${d.date}` ? '...' : bn ? 'গ্রহণ করুন' : 'Accept'}
-                      </button>
                       <button disabled={!!busy} onClick={() => act('decline', d.date)} className="px-3 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-bold flex items-center gap-1 disabled:opacity-50">
-                        <XCircle className="w-3.5 h-3.5 text-rose-500" /> {bn ? 'পারব না' : 'Decline'}
+                        <XCircle className="w-3.5 h-3.5 text-rose-500" /> {bn ? 'পারব না' : "Can't make it"}
                       </button>
                     </div>
                   </div>
@@ -522,11 +621,15 @@ function RosterPageContent() {
                                   ) : (
                                     <span className={`${CHIP} bg-amber-500/10 text-amber-700 dark:text-amber-300`}>
                                       <Clock className="w-3 h-3" />
-                                      {d.suggestion?.source === 'admin' ? (bn ? 'অ্যাডমিন সাজেশন' : 'Admin suggestion') : bn ? 'সাজেশন — গ্রহণের অপেক্ষায়' : 'Suggested — awaiting acceptance'}
+                                      {bn ? `শিডিউলড · ${data.autoAssignTime}-এ অটো অ্যাসাইন` : `Scheduled · auto-assigned at ${data.autoAssignTime}`}
                                     </span>
                                   )}
                                   {d.kind === 'assigned' && d.duty?.assignedByName && <span className="text-[10px] text-slate-500 truncate max-w-[14rem]">{d.duty.assignedByName}</span>}
-                                  {d.kind === 'suggested' && d.suggestion?.pinnedByName && <span className="text-[10px] text-slate-500 truncate">{d.suggestion.pinnedByName}</span>}
+                                  {d.kind === 'suggested' && d.suggestion?.source === 'admin' && (
+                                    <span className="text-[10px] text-slate-500 truncate">
+                                      {bn ? 'অ্যাডমিন বেছে নিয়েছেন' : 'Picked by'} {d.suggestion.pinnedByName || 'Admin'}
+                                    </span>
+                                  )}
                                 </div>
                                 {d.conflict && (
                                   <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400 flex items-center gap-1 mt-0.5">
@@ -571,14 +674,9 @@ function RosterPageContent() {
                                 </button>
                               ))}
                             {isMine && d.kind === 'suggested' && (
-                              <>
-                                <button disabled={!!busy} onClick={() => act('accept', d.date)} className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold disabled:opacity-50">
-                                  {bn ? 'গ্রহণ' : 'Accept'}
-                                </button>
-                                <button disabled={!!busy} onClick={() => act('decline', d.date)} className={BTN_SMALL_GHOST}>
-                                  {bn ? 'না' : 'Decline'}
-                                </button>
-                              </>
+                              <button disabled={!!busy} onClick={() => act('decline', d.date)} className={BTN_SMALL_GHOST} title={bn ? 'এই দিন পারবেন না — পরের জনকে দেওয়া হবে' : "Can't do this day — it moves to the next member"}>
+                                {bn ? 'পারব না' : "Can't make it"}
+                              </button>
                             )}
                             {data.canManage && (
                               <button

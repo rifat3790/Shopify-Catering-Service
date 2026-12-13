@@ -3,6 +3,7 @@ import { requireUser, isAdminRole } from '@/lib/serverAuth';
 import { markChanged } from '@/lib/liveSyncServer';
 import { DatabaseUnavailableError } from '@/lib/mongodb';
 import { isIsoDate } from '@/lib/rosterEngine';
+import { getTelegramSettings, formatClock } from '@/lib/telegramService';
 import {
   loadRosterState,
   acceptSuggestion,
@@ -43,7 +44,10 @@ export async function GET(request: Request) {
   if (auth instanceof NextResponse) return auth;
 
   try {
-    const { result, config, members, history, unfinished, availability } = await loadRosterState();
+    const [{ result, config, members, history, unfinished, availability }, tg] = await Promise.all([
+      loadRosterState(),
+      getTelegramSettings().catch(() => null),
+    ]);
     const availByEmail = new Map(availability.map((a) => [a.email, a]));
     const isAdmin = isAdminRole(auth);
     return NextResponse.json(
@@ -53,6 +57,8 @@ export async function GET(request: Request) {
           today: result.today,
           me: auth.email,
           canManage: isAdmin,
+          // Suggested days are confirmed automatically at this time on the day
+          autoAssignTime: formatClock(tg?.dutyAlertTime || '08:30'),
           config: isAdmin ? config : { workingDays: config.workingDays, horizonDays: config.horizonDays, excludedEmails: [] },
           // Contact basics only — no balances or other private account data
           members: members.map((m) => ({
