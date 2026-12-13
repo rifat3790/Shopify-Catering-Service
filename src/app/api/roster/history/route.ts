@@ -4,8 +4,11 @@ import { DatabaseUnavailableError } from '@/lib/mongodb';
 import { getAllDailyDuties } from '@/lib/dataStore';
 import { getBangladeshTimeInfo } from '@/lib/telegramService';
 import { isIsoDate, weekdayOf, WEEKDAY_NAMES } from '@/lib/rosterEngine';
+import { generateDutyHistoryPng } from '@/lib/dutyHistoryImage';
 
 export const dynamic = 'force-dynamic';
+// PNG rendering of a long history can take a few seconds
+export const maxDuration = 30;
 
 const STATUS_LABEL: Record<string, string> = {
   assigned: 'Assigned',
@@ -21,9 +24,9 @@ function cell(v: unknown): string {
 }
 
 /**
- * GET /api/roster/history?from=YYYY-MM-DD&to=YYYY-MM-DD
- * Full duty history (up to today) as a CSV that opens in Excel / Google Sheets. Any signed-in member;
- * phone numbers are included only for admins.
+ * GET /api/roster/history?from=YYYY-MM-DD&to=YYYY-MM-DD[&format=png]
+ * Full duty history (up to today) as a CSV that opens in Excel / Google Sheets, or as a PNG image
+ * (format=png). Any signed-in member; phone numbers are included only for admins (CSV only).
  */
 export async function GET(request: Request) {
   const auth = await requireUser(request);
@@ -45,6 +48,32 @@ export async function GET(request: Request) {
       .filter((d) => d.date && d.date <= to && (!from || d.date >= from))
       .sort((a, b) => b.date.localeCompare(a.date));
 
+    const statusOf = (d: (typeof duties)[number]) =>
+      d.date < todayStr ? 'Completed' : STATUS_LABEL[d.status] || d.status || '';
+
+    if (url.searchParams.get('format') === 'png') {
+      const bd = getBangladeshTimeInfo().bdTime;
+      const png = await generateDutyHistoryPng(
+        duties.map((d, i) => ({
+          serial: duties.length - i,
+          date: d.date,
+          day: WEEKDAY_NAMES[weekdayOf(d.date)],
+          name: d.assignedUserName,
+          assignedBy: d.assignedByName || '',
+          status: statusOf(d),
+        })),
+        `${from || (duties.length ? duties[duties.length - 1].date : to)}  to  ${to}`,
+        `Generated ${todayStr} ${String(bd.getHours()).padStart(2, '0')}:${String(bd.getMinutes()).padStart(2, '0')} (BDT)`
+      );
+      return new NextResponse(new Uint8Array(png), {
+        headers: {
+          'Content-Type': 'image/png',
+          'Content-Disposition': `attachment; filename="duty-history_${from || 'all'}_to_${to}.png"`,
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
+
     const header = ['#', 'Date', 'Day', 'Member', 'Email', ...(isAdmin ? ['Phone'] : []), 'Assigned by', 'Status'];
     const rows = duties.map((d, i) => [
       duties.length - i,
@@ -54,7 +83,7 @@ export async function GET(request: Request) {
       d.assignedUserEmail,
       ...(isAdmin ? [d.assignedUserPhone || ''] : []),
       d.assignedByName || '',
-      d.date < todayStr ? 'Completed' : STATUS_LABEL[d.status] || d.status || '',
+      statusOf(d),
     ]);
 
     // UTF-8 BOM so Excel shows Bangla names correctly; CRLF line endings for Excel on Windows

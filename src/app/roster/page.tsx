@@ -31,6 +31,7 @@ import {
   Plane,
   AlertTriangle,
   Download,
+  Image as ImageIcon,
 } from 'lucide-react';
 
 type DayKind = 'assigned' | 'suggested' | 'open';
@@ -129,23 +130,24 @@ function RosterPageContent() {
   const { language } = useLanguage();
   const { toast } = useToast();
 
-  const downloadHistory = async () => {
+  const downloadHistory = async (format: 'csv' | 'png') => {
     if (exportFrom && exportTo && exportFrom > exportTo) {
       toast.error(bn ? '"থেকে" তারিখ "পর্যন্ত" তারিখের আগে হতে হবে।' : '"From" must be on or before "To".');
       return;
     }
-    setExporting(true);
+    setExporting(format);
     try {
       const qs = new URLSearchParams();
       if (exportFrom) qs.set('from', exportFrom);
       if (exportTo) qs.set('to', exportTo);
+      if (format === 'png') qs.set('format', 'png');
       const res = await fetch(`/api/roster/history?${qs.toString()}`, { cache: 'no-store' });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
         throw new Error(j.error || 'Download failed');
       }
       const blob = await res.blob();
-      const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || 'duty-history.csv';
+      const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || `duty-history.${format}`;
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -159,7 +161,7 @@ function RosterPageContent() {
     } catch (e: any) {
       toast.error(e?.message || 'Download failed');
     } finally {
-      setExporting(false);
+      setExporting(null);
     }
   };
   const bn = language === 'bn';
@@ -172,7 +174,7 @@ function RosterPageContent() {
   const [exportOpen, setExportOpen] = useState(false);
   const [exportFrom, setExportFrom] = useState('');
   const [exportTo, setExportTo] = useState('');
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<'csv' | 'png' | null>(null);
   const [pickEmail, setPickEmail] = useState('');
   const [showSettings, setShowSettings] = useState(false);
   const [draftDays, setDraftDays] = useState<number[]>([]);
@@ -638,8 +640,8 @@ function RosterPageContent() {
                     <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/40 space-y-2">
                       <p className="text-[11px] text-slate-500">
                         {bn
-                          ? 'পুরো হিস্টরি CSV ফাইলে (Excel / Google Sheets এ খোলা যাবে)। তারিখ ফাঁকা রাখলে সব রেকর্ড আসবে।'
-                          : 'Full history as a CSV file (opens in Excel / Google Sheets). Leave the dates empty for all records.'}
+                          ? 'ছবি (PNG) সরাসরি শেয়ার করা যায়; CSV ফাইল Excel / Google Sheets এ খোলা যায়। তারিখ ফাঁকা রাখলে সব রেকর্ড আসবে।'
+                          : 'Image (PNG) to share directly, or CSV for Excel / Google Sheets. Leave the dates empty for all records.'}
                       </p>
                       <div className="grid grid-cols-2 gap-2">
                         <label className="text-[11px] text-slate-500 space-y-1">
@@ -664,15 +666,28 @@ function RosterPageContent() {
                           />
                         </label>
                       </div>
-                      <button
-                        type="button"
-                        onClick={downloadHistory}
-                        disabled={exporting}
-                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-60 px-3 py-1.5 text-xs font-semibold text-white transition-colors"
-                      >
-                        {exporting ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                        {exporting ? (bn ? 'তৈরি হচ্ছে…' : 'Preparing…') : bn ? 'CSV ডাউনলোড করুন' : 'Download CSV'}
-                      </button>
+                      <div className="grid grid-cols-2 gap-2">
+                        {(['png', 'csv'] as const).map((f) => (
+                          <button
+                            key={f}
+                            type="button"
+                            onClick={() => downloadHistory(f)}
+                            disabled={exporting !== null}
+                            className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-60 ${
+                              f === 'png'
+                                ? 'bg-sky-600 hover:bg-sky-500 text-white'
+                                : 'border border-sky-500/50 text-sky-600 dark:text-sky-400 hover:bg-sky-500/10'
+                            }`}
+                          >
+                            {exporting === f ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : f === 'png' ? <ImageIcon className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
+                            {exporting === f
+                              ? bn ? 'তৈরি হচ্ছে…' : 'Preparing…'
+                              : f === 'png'
+                              ? bn ? 'ছবি (PNG)' : 'Image (PNG)'
+                              : bn ? 'CSV (Excel)' : 'CSV (Excel)'}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   )}
                   <ul className="divide-y divide-slate-200/80 dark:divide-slate-800 max-h-80 overflow-y-auto">
