@@ -86,7 +86,7 @@ interface RosterData {
   members: RosterMemberView[];
   days: RosterDayView[];
   queue: QueueView[];
-  history: { date: string; assignedUserName: string; assignedUserEmail: string; assignedUserAvatar?: string; status?: string }[];
+  history: { date: string; assignedUserName: string; assignedUserEmail: string; assignedUserAvatar?: string; assignedByName?: string; status?: string }[];
   unfinished: { date: string; assignedUserName: string; assignedUserEmail: string; assignedUserAvatar?: string }[];
 }
 
@@ -99,6 +99,29 @@ const avatarFor = (name: string, url?: string) =>
 function prettyDate(date: string) {
   const d = new Date(`${date}T00:00:00Z`);
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+}
+
+const CARD = 'rounded-2xl bg-white/90 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 shadow-sm';
+const LABEL = 'text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500';
+const CHIP = 'inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-md';
+const BTN_GHOST =
+  'px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 hover:bg-white dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors';
+const BTN_SMALL_GHOST =
+  'px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors';
+const DATE_INPUT =
+  'w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/40';
+
+function PanelHeader({ icon, title, sub, action }: { icon: React.ReactNode; title: string; sub?: string; action?: React.ReactNode }) {
+  return (
+    <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-3 bg-gradient-to-r from-slate-50/80 to-transparent dark:from-slate-800/30">
+      <span className="w-8 h-8 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 flex items-center justify-center shrink-0 shadow-sm">{icon}</span>
+      <div className="min-w-0 flex-1">
+        <h2 className="font-bold text-sm text-slate-900 dark:text-white">{title}</h2>
+        {sub && <p className="text-[11px] text-slate-500 truncate">{sub}</p>}
+      </div>
+      {action}
+    </div>
+  );
 }
 
 const CACHE_KEY = 'roster_data_v2';
@@ -278,53 +301,43 @@ function RosterPageContent() {
       <Sidebar />
 
       <main className="flex-1 w-full min-w-0 px-3.5 sm:px-6 lg:px-10 py-6 sm:py-8 space-y-6">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-emerald-900/40">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-tr from-emerald-800 to-emerald-600 p-[2px] shadow-lg shrink-0">
-              <div className="w-full h-full bg-white dark:bg-slate-950 rounded-[14px] flex items-center justify-center">
-                <CalendarClock className="w-5 h-5 sm:w-6 sm:h-6 text-amber-500 dark:text-amber-400" />
+        {/* Hero header */}
+        <header className="relative overflow-hidden rounded-3xl border border-emerald-900/10 dark:border-emerald-500/15 bg-gradient-to-br from-white via-emerald-50/60 to-amber-50/40 dark:from-slate-900 dark:via-emerald-950/40 dark:to-slate-950 p-5 sm:p-6 shadow-sm">
+          <div className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-emerald-500/10 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-28 -left-16 w-72 h-72 rounded-full bg-amber-500/10 blur-3xl" />
+          <div className="relative flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-emerald-600 to-emerald-800 shadow-lg shadow-emerald-900/20 flex items-center justify-center shrink-0">
+                <CalendarClock className="w-6 h-6 sm:w-7 sm:h-7 text-amber-300" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-xl sm:text-3xl font-bold font-serif tracking-tight text-slate-900 dark:text-white">
+                  {bn ? 'ডিউটি রোস্টার' : 'Duty Roster'}
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                  {bn ? 'সিরিয়াল অনুযায়ী ক্যাটারিং ডিউটি — কে কবে, কার পালা পরের' : 'Catering duty in strict serial order — who is on when, and whose turn is next'}
+                </p>
               </div>
             </div>
-            <div className="min-w-0">
-              <h1 className="text-lg sm:text-2xl font-bold font-serif text-slate-900 dark:text-white">
-                {bn ? 'ডিউটি রোস্টার' : 'Duty Roster'}
-              </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                {bn
-                  ? 'কে কবে ডিউটিতে, সবার সিরিয়াল এবং ন্যায্য রোটেশন অনুযায়ী স্বয়ংক্রিয় সাজেশন'
-                  : 'Who is on duty when, everyone’s serial, and fair-rotation suggestions'}
-              </p>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {data?.canManage && (
+                <button onClick={() => setAvailabilityFor('')} className={BTN_GHOST}>
+                  <CalendarOff className="w-4 h-4 text-rose-500" />
+                  {bn ? 'অফ-ডে ও ছুটি' : 'Off-days & leave'}
+                </button>
+              )}
+              {data?.canManage && (
+                <button onClick={openSettings} className={BTN_GHOST}>
+                  <Settings2 className="w-4 h-4 text-amber-500" />
+                  {bn ? 'সেটিংস' : 'Settings'}
+                </button>
+              )}
+              <button onClick={() => load()} title={bn ? 'রিফ্রেশ' : 'Refresh'} aria-label={bn ? 'রিফ্রেশ' : 'Refresh'} className={`${BTN_GHOST} !px-2.5`}>
+                <RefreshCw className="w-4 h-4" />
+              </button>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {data?.canManage && (
-              <button
-                onClick={() => setAvailabilityFor('')}
-                className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-800 text-xs font-bold flex items-center gap-1.5"
-              >
-                <CalendarOff className="w-4 h-4 text-rose-500" />
-                {bn ? 'অফ-ডে ও ছুটি' : 'Off-days & leave'}
-              </button>
-            )}
-            {data?.canManage && (
-              <button
-                onClick={openSettings}
-                className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-800 text-xs font-bold flex items-center gap-1.5"
-              >
-                <Settings2 className="w-4 h-4 text-amber-500" />
-                {bn ? 'সেটিংস' : 'Settings'}
-              </button>
-            )}
-            <button
-              onClick={() => load()}
-              title="Refresh"
-              className="p-2.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-800"
-            >
-              <RefreshCw className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
+        </header>
 
         {loadError && <LoadErrorBanner message={loadError} onRetry={() => load()} />}
 
@@ -332,53 +345,87 @@ function RosterPageContent() {
           <LuxuryLoader size="md" message={bn ? 'রোস্টার লোড হচ্ছে...' : 'Loading roster...'} />
         ) : data ? (
           <>
-            {/* My status */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div className="p-4 rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{bn ? 'আমার সিরিয়াল' : 'My serial'}</p>
-                <p className="text-3xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-1">
+            {/* Summary */}
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+              {(() => {
+                const t = data.days.find((d) => d.date === data.today);
+                const tEmail = t?.kind === 'assigned' ? t.duty?.assignedUserEmail : t?.suggestion?.email;
+                const tName = t?.kind === 'assigned' ? t.duty?.assignedUserName || '' : nameOf(tEmail);
+                const tAvatar = t?.kind === 'assigned' ? t.duty?.assignedUserAvatar : memberByEmail.get(tEmail || '')?.avatar;
+                const tDone = t?.kind === 'assigned' && t.duty?.status === 'completed';
+                const canComplete = t?.kind === 'assigned' && !tDone && (tEmail === me || data.canManage);
+                return (
+                  <div className="col-span-2 relative overflow-hidden rounded-2xl p-4 sm:p-5 bg-gradient-to-br from-emerald-700 to-emerald-900 text-white shadow-lg shadow-emerald-900/20">
+                    <div className="pointer-events-none absolute -right-10 -top-10 w-40 h-40 rounded-full bg-amber-400/15 blur-2xl" />
+                    <p className="relative text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-200/90">
+                      {bn ? 'আজ ডিউটিতে' : 'On duty today'} · {prettyDate(data.today)}
+                    </p>
+                    {t && t.kind !== 'open' ? (
+                      <div className="relative mt-3 flex items-center gap-3.5">
+                        <img src={avatarFor(tName, tAvatar)} alt={tName} className="w-14 h-14 rounded-2xl object-cover ring-2 ring-amber-300/70 shadow-md" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-lg sm:text-xl font-bold truncate">
+                            {tName}
+                            {tEmail === me && <span className="text-xs text-amber-200 font-semibold"> ({bn ? 'আপনি' : 'you'})</span>}
+                          </p>
+                          <span className={`inline-flex items-center gap-1 mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${tDone ? 'bg-sky-400/20 text-sky-100' : t.kind === 'assigned' ? 'bg-white/15 text-emerald-50' : 'bg-amber-400/20 text-amber-100'}`}>
+                            {tDone ? <CheckCircle2 className="w-3 h-3" /> : t.kind === 'assigned' ? <UserCheck className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+                            {tDone ? (bn ? 'সম্পন্ন' : 'Completed') : t.kind === 'assigned' ? (bn ? 'কনফার্মড — চলছে' : 'Confirmed — in progress') : bn ? 'সাজেস্টেড' : 'Suggested'}
+                          </span>
+                        </div>
+                        {canComplete && (
+                          <button
+                            disabled={!!busy}
+                            onClick={() => act('complete', data.today)}
+                            className="shrink-0 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold flex items-center gap-1.5 shadow-md disabled:opacity-60"
+                          >
+                            <CheckCircle2 className="w-4 h-4" /> {bn ? 'সম্পন্ন' : 'Completed'}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="relative mt-3 text-sm text-emerald-100/90">{bn ? 'আজ ডিউটি নেই / ছুটির দিন' : 'No duty today / day off'}</p>
+                    )}
+                  </div>
+                );
+              })()}
+
+              <div className={`${CARD} p-4 sm:p-5`}>
+                <p className={LABEL}>{bn ? 'আমার সিরিয়াল' : 'My serial'}</p>
+                <p className="text-3xl sm:text-4xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-2 leading-none">
                   {myQueue ? `#${myQueue.serial}` : '—'}
                   <span className="text-sm text-slate-400 font-bold"> / {data.queue.length}</span>
                 </p>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  {myQueue ? (bn ? `মোট ডিউটি: ${myQueue.dutyCount}` : `Duties on record: ${myQueue.dutyCount}`) : (bn ? 'আপনি রোটেশনে নেই' : 'You are not in the rotation')}
+                <p className="text-[11px] text-slate-500 mt-2">
+                  {myQueue ? (bn ? `সম্পন্ন ডিউটি: ${myQueue.dutyCount}` : `Completed duties: ${myQueue.dutyCount}`) : bn ? 'আপনি রোটেশনে নেই' : 'You are not in the rotation'}
                 </p>
               </div>
-              <div className="p-4 rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{bn ? 'আমার পরের ডিউটি' : 'My next duty'}</p>
-                <p className="text-xl font-bold mt-1">
-                  {myQueue?.nextDate ? `${WEEKDAYS_EN[new Date(`${myQueue.nextDate}T00:00:00Z`).getUTCDay()]}, ${prettyDate(myQueue.nextDate)}` : '—'}
+
+              <div className={`${CARD} p-4 sm:p-5`}>
+                <p className={LABEL}>{bn ? 'আমার পরের ডিউটি' : 'My next duty'}</p>
+                <p className="text-lg sm:text-xl font-bold mt-2 leading-tight">
+                  {myQueue?.nextDate ? `${wd(new Date(`${myQueue.nextDate}T00:00:00Z`).getUTCDay())}, ${prettyDate(myQueue.nextDate)}` : '—'}
                 </p>
                 {myQueue?.nextKind && (
-                  <span className={`inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full border ${myQueue.nextKind === 'assigned' ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30'}`}>
-                    {myQueue.nextKind === 'assigned' ? (bn ? 'কনফার্মড' : 'Confirmed') : (bn ? 'সাজেস্টেড — গ্রহণ করুন' : 'Suggested — please accept')}
+                  <span className={`inline-block mt-2 text-[10px] font-bold px-2 py-0.5 rounded-full border ${myQueue.nextKind === 'assigned' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30' : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30'}`}>
+                    {myQueue.nextKind === 'assigned' ? (bn ? 'কনফার্মড' : 'Confirmed') : bn ? 'সাজেস্টেড — গ্রহণ করুন' : 'Suggested — please accept'}
                   </span>
                 )}
-              </div>
-              <div className="p-4 rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{bn ? 'আজ ডিউটিতে' : 'On duty today'}</p>
-                {(() => {
-                  const t = data.days.find((d) => d.date === data.today);
-                  if (t?.kind === 'assigned') return <p className="text-xl font-bold mt-1">{t.duty?.assignedUserName}</p>;
-                  if (t?.kind === 'suggested') return <p className="text-sm font-bold mt-2 text-amber-600 dark:text-amber-400">{bn ? 'সাজেস্টেড: ' : 'Suggested: '}{nameOf(t.suggestion?.email)}</p>;
-                  return <p className="text-sm mt-2 text-slate-500">{bn ? 'আজ ডিউটি নেই / ছুটির দিন' : 'No duty today / off day'}</p>;
-                })()}
               </div>
             </div>
 
             {/* My availability */}
             {myMember && (
-              <div className="flex flex-wrap items-center gap-2 px-4 py-3 rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 text-xs">
-                <span className="font-bold text-slate-500 uppercase tracking-wider text-[10px] mr-1">{bn ? 'আমার প্রাপ্যতা' : 'My availability'}</span>
-                <span className="flex items-center gap-1">
-                  <CalendarOff className="w-3.5 h-3.5 text-rose-500" />
-                  {myMember.offDays.length
-                    ? `${bn ? 'অফ-ডে' : 'Off'}: ${myMember.offDays.map(wd).join(', ')}`
-                    : bn ? 'কোনো সাপ্তাহিক অফ-ডে নেই' : 'No weekly off-day'}
+              <div className={`${CARD} flex flex-wrap items-center gap-2 px-4 py-3 text-xs`}>
+                <span className={`${LABEL} mr-1`}>{bn ? 'আমার প্রাপ্যতা' : 'My availability'}</span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/20">
+                  <CalendarOff className="w-3 h-3" />
+                  {myMember.offDays.length ? `${bn ? 'অফ' : 'Off'}: ${myMember.offDays.map(wd).join(', ')}` : bn ? 'কোনো সাপ্তাহিক অফ-ডে নেই' : 'No weekly off-day'}
                 </span>
                 {myMember.leaves.map((l) => (
-                  <span key={l.id} className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20">
-                    <Plane className="w-3 h-3" /> {formatRange(l.from, l.to)}{l.reason ? ` · ${l.reason}` : ''}
+                  <span key={l.id} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20">
+                    <Plane className="w-3 h-3" /> {formatRange(l.from, l.to)}
+                    {l.reason ? ` · ${l.reason}` : ''}
                   </span>
                 ))}
                 <span className="text-[10px] text-slate-400 ml-auto">{bn ? 'পরিবর্তনের জন্য অ্যাডমিনকে বলুন' : 'Ask an admin to change this'}</span>
@@ -387,32 +434,28 @@ function RosterPageContent() {
 
             {/* Pending suggestions for me */}
             {myPending.length > 0 && (
-              <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/15 via-emerald-500/10 to-transparent border border-amber-500/40 space-y-3">
+              <div className="rounded-2xl p-4 bg-gradient-to-r from-amber-500/15 via-amber-500/5 to-transparent border border-amber-500/40 space-y-3">
                 <p className="text-sm font-bold flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-amber-500" />
                   {bn ? 'রোটেশন অনুযায়ী আপনাকে সাজেস্ট করা হয়েছে' : 'The rotation suggests you for'}
                 </p>
                 {myPending.map((d) => (
-                  <div key={d.date} className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-white/70 dark:bg-slate-950/60 border border-amber-500/20">
+                  <div key={d.date} className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-white/80 dark:bg-slate-950/60 border border-amber-500/20">
                     <div>
-                      <p className="font-bold">{WEEKDAYS_EN[d.weekday]}, {prettyDate(d.date)} <span className="font-mono text-xs text-slate-500">{d.date}</span></p>
+                      <p className="font-bold">
+                        {wd(d.weekday)}, {prettyDate(d.date)} <span className="font-mono text-xs text-slate-500">{d.date}</span>
+                      </p>
                       {d.suggestion?.source === 'admin' && (
-                        <p className="text-[11px] text-slate-500">{bn ? 'সাজেস্ট করেছেন' : 'Suggested by'} {d.suggestion.pinnedByName || 'Admin'}</p>
+                        <p className="text-[11px] text-slate-500">
+                          {bn ? 'সাজেস্ট করেছেন' : 'Suggested by'} {d.suggestion.pinnedByName || 'Admin'}
+                        </p>
                       )}
                     </div>
                     <div className="flex gap-2">
-                      <button
-                        disabled={!!busy}
-                        onClick={() => act('accept', d.date)}
-                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1 disabled:opacity-50"
-                      >
+                      <button disabled={!!busy} onClick={() => act('accept', d.date)} className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1 disabled:opacity-50">
                         <CheckCircle2 className="w-3.5 h-3.5" /> {busy === `accept:${d.date}` ? '...' : bn ? 'গ্রহণ করুন' : 'Accept'}
                       </button>
-                      <button
-                        disabled={!!busy}
-                        onClick={() => act('decline', d.date)}
-                        className="px-3 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-bold flex items-center gap-1 disabled:opacity-50"
-                      >
+                      <button disabled={!!busy} onClick={() => act('decline', d.date)} className="px-3 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-bold flex items-center gap-1 disabled:opacity-50">
                         <XCircle className="w-3.5 h-3.5 text-rose-500" /> {bn ? 'পারব না' : 'Decline'}
                       </button>
                     </div>
@@ -421,86 +464,101 @@ function RosterPageContent() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
               {/* Upcoming roster */}
-              <section className="xl:col-span-2 rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
-                <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2">
-                  <CalendarClock className="w-4 h-4 text-emerald-500" />
-                  <h2 className="font-bold text-sm">{bn ? 'আসন্ন ডিউটি রোস্টার' : 'Upcoming roster'}</h2>
-                </div>
-                <ul className="divide-y divide-slate-200/80 dark:divide-slate-800">
+              <section className={`xl:col-span-2 ${CARD} overflow-hidden`}>
+                <PanelHeader
+                  icon={<CalendarClock className="w-4 h-4 text-emerald-500" />}
+                  title={bn ? 'আসন্ন ডিউটি রোস্টার' : 'Upcoming roster'}
+                  sub={bn ? `এক রাউন্ড · ${data.days.length} দিন` : `One full round · ${data.days.length} days`}
+                />
+                <ul className="p-2 sm:p-3 space-y-1.5">
                   {data.days.map((d) => {
                     const email = d.kind === 'assigned' ? d.duty?.assignedUserEmail : d.suggestion?.email;
                     const name = d.kind === 'assigned' ? d.duty?.assignedUserName || '' : nameOf(email);
                     const avatar = d.kind === 'assigned' ? d.duty?.assignedUserAvatar : memberByEmail.get(email || '')?.avatar;
                     const isMine = !!email && email === me;
                     const isToday = d.date === data.today;
+                    const done = d.kind === 'assigned' && d.duty?.status === 'completed';
                     return (
-                      <li key={d.date} className={`px-4 py-3 ${isMine ? 'bg-emerald-500/5' : ''}`}>
+                      <li
+                        key={d.date}
+                        className={`rounded-2xl px-3 py-2.5 border transition-colors ${
+                          isToday
+                            ? 'border-amber-500/40 bg-amber-500/[0.06]'
+                            : isMine
+                            ? 'border-emerald-500/30 bg-emerald-500/[0.06]'
+                            : 'border-transparent hover:border-slate-200 dark:hover:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/30'
+                        }`}
+                      >
                         <div className="flex flex-wrap items-center gap-3">
-                          <div className={`w-14 text-center rounded-xl py-1 border shrink-0 ${isToday ? 'bg-amber-500 text-slate-950 border-amber-500' : 'border-slate-200 dark:border-slate-700'}`}>
-                            <p className="text-[10px] font-bold uppercase">{isToday ? (bn ? 'আজ' : 'Today') : bn ? WEEKDAYS_BN[d.weekday] : WEEKDAYS_EN[d.weekday]}</p>
+                          <div className={`w-14 shrink-0 text-center rounded-xl py-1.5 ${isToday ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20' : 'bg-slate-100 dark:bg-slate-800/70 text-slate-700 dark:text-slate-200'}`}>
+                            <p className="text-[9px] font-black uppercase tracking-wider">{isToday ? (bn ? 'আজ' : 'Today') : wd(d.weekday)}</p>
                             <p className="text-xs font-mono font-bold">{prettyDate(d.date)}</p>
                           </div>
 
                           {d.kind === 'open' ? (
                             <p className="flex-1 text-xs text-slate-500">{bn ? 'কোনো উপযুক্ত মেম্বার নেই' : 'No eligible member'}</p>
                           ) : (
-                            <div className="flex items-center gap-2.5 flex-1 min-w-0">
-                              <img src={avatarFor(name, avatar)} alt={name} className={`w-9 h-9 rounded-xl object-cover ${d.kind === 'suggested' ? 'opacity-70 ring-2 ring-dashed ring-amber-500/50' : 'ring-2 ring-emerald-500/40'}`} />
+                            <div className="flex items-center gap-3 flex-1 min-w-0">
+                              <img
+                                src={avatarFor(name, avatar)}
+                                alt={name}
+                                className={`w-10 h-10 rounded-xl object-cover ${d.kind === 'suggested' ? 'opacity-80 ring-2 ring-amber-500/40' : done ? 'ring-2 ring-sky-500/50' : 'ring-2 ring-emerald-500/50'}`}
+                              />
                               <div className="min-w-0">
                                 <p className="font-bold text-sm truncate">
                                   {name} {isMine && <span className="text-[10px] text-emerald-600 dark:text-emerald-400">({bn ? 'আপনি' : 'you'})</span>}
                                 </p>
-                                {d.kind === 'assigned' && d.duty?.status === 'completed' ? (
-                                  <p className="text-[11px] text-sky-600 dark:text-sky-400 font-bold flex items-center gap-1">
-                                    <CheckCircle2 className="w-3 h-3" /> {bn ? 'সম্পন্ন' : 'Completed'}
-                                  </p>
-                                ) : d.kind === 'assigned' ? (
-                                  <p className="text-[11px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                                    <UserCheck className="w-3 h-3" /> {bn ? 'কনফার্মড' : 'Confirmed'}
-                                    {d.duty?.assignedByName && <span className="text-slate-500 truncate">· {d.duty.assignedByName}</span>}
-                                  </p>
-                                ) : (
-                                  <p className="text-[11px] text-amber-600 dark:text-amber-400 flex items-center gap-1">
-                                    <Clock className="w-3 h-3" />
-                                    {d.suggestion?.source === 'admin'
-                                      ? `${bn ? 'অ্যাডমিন সাজেশন' : 'Admin suggestion'}${d.suggestion.pinnedByName ? ` · ${d.suggestion.pinnedByName}` : ''}`
-                                      : bn ? 'অটো সাজেশন — গ্রহণের অপেক্ষায়' : 'Auto suggestion — awaiting acceptance'}
-                                  </p>
-                                )}
+                                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5">
+                                  {done ? (
+                                    <span className={`${CHIP} bg-sky-500/10 text-sky-700 dark:text-sky-300`}>
+                                      <CheckCircle2 className="w-3 h-3" /> {bn ? 'সম্পন্ন' : 'Completed'}
+                                    </span>
+                                  ) : d.kind === 'assigned' ? (
+                                    <span className={`${CHIP} bg-emerald-500/10 text-emerald-700 dark:text-emerald-300`}>
+                                      <UserCheck className="w-3 h-3" /> {bn ? 'কনফার্মড' : 'Confirmed'}
+                                    </span>
+                                  ) : (
+                                    <span className={`${CHIP} bg-amber-500/10 text-amber-700 dark:text-amber-300`}>
+                                      <Clock className="w-3 h-3" />
+                                      {d.suggestion?.source === 'admin' ? (bn ? 'অ্যাডমিন সাজেশন' : 'Admin suggestion') : bn ? 'সাজেশন — গ্রহণের অপেক্ষায়' : 'Suggested — awaiting acceptance'}
+                                    </span>
+                                  )}
+                                  {d.kind === 'assigned' && d.duty?.assignedByName && <span className="text-[10px] text-slate-500 truncate max-w-[14rem]">{d.duty.assignedByName}</span>}
+                                  {d.kind === 'suggested' && d.suggestion?.pinnedByName && <span className="text-[10px] text-slate-500 truncate">{d.suggestion.pinnedByName}</span>}
+                                </div>
                                 {d.conflict && (
-                                  <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                                  <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400 flex items-center gap-1 mt-0.5">
                                     <AlertTriangle className="w-3 h-3" />
                                     {bn ? `এই দিন ${reasonLabel(d.conflict)} — অন্য কাউকে অ্যাসাইন করুন` : `Member is ${reasonLabel(d.conflict)} this day — reassign`}
                                   </p>
                                 )}
                                 {data.canManage && d.pinIgnored && (
-                                  <p className="text-[10px] text-rose-500 truncate">
-                                    {bn ? 'অ্যাডমিন সাজেশন বাতিল: ' : 'Admin pick skipped: '}{nameOf(d.pinIgnored.email)} ({reasonLabel(d.pinIgnored.reason)})
+                                  <p className="text-[10px] text-rose-500 truncate mt-0.5">
+                                    {bn ? 'অ্যাডমিন সাজেশন বাতিল: ' : 'Admin pick skipped: '}
+                                    {nameOf(d.pinIgnored.email)} ({reasonLabel(d.pinIgnored.reason)})
                                   </p>
                                 )}
                                 {data.canManage && d.declinedEmails.length > 0 && (
-                                  <p className="text-[10px] text-rose-500 truncate">
-                                    {bn ? 'না করেছেন: ' : 'Declined: '}{d.declinedEmails.map(nameOf).join(', ')}
+                                  <p className="text-[10px] text-rose-500 truncate mt-0.5">
+                                    {bn ? 'না করেছেন: ' : 'Declined: '}
+                                    {d.declinedEmails.map(nameOf).join(', ')}
                                   </p>
                                 )}
                               </div>
                             </div>
                           )}
 
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            {d.kind === 'assigned' && d.date <= data.today && (isMine || data.canManage) && (
-                              d.duty?.status === 'completed' ? (
+                          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                            {d.kind === 'assigned' &&
+                              d.date <= data.today &&
+                              (isMine || data.canManage) &&
+                              (done ? (
                                 data.canManage && (
-                                <button
-                                  disabled={!!busy}
-                                  onClick={() => act('uncomplete', d.date)}
-                                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] font-bold disabled:opacity-50"
-                                  title={bn ? 'সম্পন্ন হয়নি হিসেবে ফেরত' : 'Mark as not completed'}
-                                >
-                                  {bn ? 'আনডু' : 'Undo'}
-                                </button>
+                                  <button disabled={!!busy} onClick={() => act('uncomplete', d.date)} className={BTN_SMALL_GHOST} title={bn ? 'সম্পন্ন হয়নি হিসেবে ফেরত' : 'Mark as not completed'}>
+                                    {bn ? 'আনডু' : 'Undo'}
+                                  </button>
                                 )
                               ) : (
                                 <button
@@ -511,14 +569,13 @@ function RosterPageContent() {
                                 >
                                   <CheckCircle2 className="w-3.5 h-3.5" /> {bn ? 'সম্পন্ন' : 'Completed'}
                                 </button>
-                              )
-                            )}
+                              ))}
                             {isMine && d.kind === 'suggested' && (
                               <>
                                 <button disabled={!!busy} onClick={() => act('accept', d.date)} className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold disabled:opacity-50">
                                   {bn ? 'গ্রহণ' : 'Accept'}
                                 </button>
-                                <button disabled={!!busy} onClick={() => act('decline', d.date)} className="px-2.5 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-800 text-[11px] font-bold disabled:opacity-50">
+                                <button disabled={!!busy} onClick={() => act('decline', d.date)} className={BTN_SMALL_GHOST}>
                                   {bn ? 'না' : 'Decline'}
                                 </button>
                               </>
@@ -529,8 +586,9 @@ function RosterPageContent() {
                                   setEditing(editing === d.date ? null : d.date);
                                   setPickEmail(email || '');
                                 }}
-                                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                                className={`p-1.5 rounded-lg border transition-colors ${editing === d.date ? 'border-amber-500/60 bg-amber-500/10' : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
                                 title={bn ? 'পরিবর্তন' : 'Change'}
+                                aria-label={bn ? 'পরিবর্তন' : 'Change'}
                               >
                                 <UserCog className="w-4 h-4 text-amber-500" />
                               </button>
@@ -539,9 +597,9 @@ function RosterPageContent() {
                         </div>
 
                         {d.unavailable.length > 0 && (
-                          <p className="mt-1.5 ml-[4.25rem] text-[10px] text-slate-500 flex flex-wrap gap-x-2 gap-y-0.5">
+                          <p className="mt-2 ml-[4.25rem] text-[10px] text-slate-500 flex flex-wrap gap-1">
                             {d.unavailable.map((u) => (
-                              <span key={u.email} className="inline-flex items-center gap-0.5">
+                              <span key={u.email} className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800/60">
                                 {u.reason === 'leave' ? <Plane className="w-3 h-3 text-sky-500" /> : <CalendarOff className="w-3 h-3 text-rose-400" />}
                                 {nameOf(u.email)}
                               </span>
@@ -597,199 +655,203 @@ function RosterPageContent() {
                       </li>
                     );
                   })}
+                  {data.days.length === 0 && <li className="px-4 py-10 text-center text-xs text-slate-500">{bn ? 'কোনো কাজের দিন নেই' : 'No working days in range'}</li>}
                 </ul>
               </section>
 
-              <div className="space-y-6">
-                {/* Serial queue */}
-                <section className="rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
-                  <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2">
-                    <ListOrdered className="w-4 h-4 text-amber-500" />
-                    <h2 className="font-bold text-sm">{bn ? 'সবার সিরিয়াল' : 'Rotation serial'}</h2>
-                  </div>
-                  <ol className="divide-y divide-slate-200/80 dark:divide-slate-800">
-                    {data.queue.map((q) => {
-                      const m = memberByEmail.get(q.email);
-                      const name = m?.name || q.email;
-                      return (
-                        <li key={q.email} className={`px-4 py-2.5 flex items-center gap-3 ${q.email === me ? 'bg-emerald-500/10' : ''}`}>
-                          <span className="w-7 text-center font-mono font-black text-sm text-emerald-600 dark:text-emerald-400">{q.serial}</span>
-                          <img src={avatarFor(name, m?.avatar)} alt={name} className="w-8 h-8 rounded-lg object-cover" />
-                          <div className="flex-1 min-w-0">
-                            <p className="text-xs font-bold truncate">{name}{q.email === me && ` (${bn ? 'আপনি' : 'you'})`}</p>
-                            <p className="text-[10px] text-slate-500">
-                              {bn ? 'ডিউটি' : 'Duties'}: {q.dutyCount}
-                              {q.lastDutyDate && ` · ${bn ? 'শেষ' : 'last'} ${prettyDate(q.lastDutyDate)}`}
-                            </p>
-                            {q.missedDate && (
-                              <p className="text-[10px] mt-0.5">
-                                <span className="px-1.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                                  {bn ? `${prettyDate(q.missedDate)} সম্পন্ন হয়নি — আবার পাবে` : `${prettyDate(q.missedDate)} not completed — goes again`}
+              {/* Rotation serial */}
+              <section className={`${CARD} overflow-hidden xl:sticky xl:top-6`}>
+                <PanelHeader
+                  icon={<ListOrdered className="w-4 h-4 text-amber-500" />}
+                  title={bn ? 'সবার সিরিয়াল' : 'Rotation serial'}
+                  sub={bn ? `${data.queue.length} জন রোটেশনে` : `${data.queue.length} members in rotation`}
+                />
+                <ol className="p-2 space-y-1">
+                  {data.queue.map((q) => {
+                    const m = memberByEmail.get(q.email);
+                    const name = m?.name || q.email;
+                    const isMe = q.email === me;
+                    return (
+                      <li key={q.email} className={`rounded-xl px-2.5 py-2 flex items-center gap-2.5 ${isMe ? 'bg-emerald-500/10 ring-1 ring-emerald-500/30' : 'hover:bg-slate-50 dark:hover:bg-slate-800/30'}`}>
+                        <span className={`w-7 h-7 shrink-0 rounded-lg flex items-center justify-center font-mono font-black text-xs ${q.serial === 1 ? 'bg-amber-500 text-slate-950' : 'bg-slate-100 dark:bg-slate-800 text-emerald-700 dark:text-emerald-400'}`}>
+                          {q.serial}
+                        </span>
+                        <img src={avatarFor(name, m?.avatar)} alt={name} className="w-8 h-8 rounded-lg object-cover shrink-0" />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-bold truncate">
+                            {name}
+                            {isMe && <span className="text-emerald-600 dark:text-emerald-400"> ({bn ? 'আপনি' : 'you'})</span>}
+                          </p>
+                          <p className="text-[10px] text-slate-500 truncate">
+                            {bn ? 'সম্পন্ন' : 'Done'}: {q.dutyCount}
+                            {q.lastDutyDate && ` · ${bn ? 'শেষ' : 'last'} ${prettyDate(q.lastDutyDate)}`}
+                          </p>
+                          {(q.missedDate || (m && (m.offDays.length > 0 || m.leaves.length > 0))) && (
+                            <p className="flex flex-wrap gap-1 mt-0.5">
+                              {q.missedDate && (
+                                <span className={`${CHIP} bg-amber-500/15 text-amber-700 dark:text-amber-300`}>
+                                  {bn ? `${prettyDate(q.missedDate)} বাকি — আবার পাবে` : `${prettyDate(q.missedDate)} missed — goes again`}
                                 </span>
-                              </p>
-                            )}
-                            {m && (m.offDays.length > 0 || m.leaves.length > 0) && (
-                              <p className="text-[10px] flex flex-wrap gap-1 mt-0.5">
-                                {m.offDays.length > 0 && (
-                                  <span className="px-1.5 rounded bg-rose-500/10 text-rose-600 dark:text-rose-300">{bn ? 'অফ' : 'Off'} {m.offDays.map(wd).join(', ')}</span>
-                                )}
-                                {m.leaves.slice(0, 1).map((l) => (
-                                  <span key={l.id} className="px-1.5 rounded bg-sky-500/10 text-sky-600 dark:text-sky-300">{bn ? 'ছুটি' : 'Leave'} {formatRange(l.from, l.to)}</span>
-                                ))}
-                              </p>
-                            )}
-                          </div>
-                          <span className={`text-[10px] font-mono font-bold ${q.nextKind === 'assigned' ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
-                            {q.nextDate ? prettyDate(q.nextDate) : '—'}
-                          </span>
-                          {data.canManage && (
-                            <button
-                              onClick={() => setAvailabilityFor(q.email)}
-                              className="p-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800"
-                              title={bn ? 'অফ-ডে ও ছুটি' : 'Off-days & leave'}
-                              aria-label={`${name}: ${bn ? 'অফ-ডে ও ছুটি' : 'off-days & leave'}`}
-                            >
-                              <CalendarOff className="w-3.5 h-3.5 text-rose-400" />
-                            </button>
+                              )}
+                              {m && m.offDays.length > 0 && (
+                                <span className={`${CHIP} bg-rose-500/10 text-rose-600 dark:text-rose-300`}>
+                                  {bn ? 'অফ' : 'Off'} {m.offDays.map(wd).join(', ')}
+                                </span>
+                              )}
+                              {m?.leaves.slice(0, 1).map((l) => (
+                                <span key={l.id} className={`${CHIP} bg-sky-500/10 text-sky-600 dark:text-sky-300`}>
+                                  {bn ? 'ছুটি' : 'Leave'} {formatRange(l.from, l.to)}
+                                </span>
+                              ))}
+                            </p>
                           )}
-                        </li>
-                      );
-                    })}
-                    {data.queue.length === 0 && <li className="px-4 py-6 text-center text-xs text-slate-500">{bn ? 'রোটেশনে কেউ নেই' : 'Nobody in rotation'}</li>}
-                  </ol>
-                </section>
-
-                {/* Past duties never marked completed */}
-                {data.unfinished.length > 0 && (
-                  <section className="rounded-2xl bg-white dark:bg-slate-900/80 border border-amber-500/40 overflow-hidden">
-                    <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800">
-                      <div className="flex items-center gap-2">
-                        <AlertTriangle className="w-4 h-4 text-amber-500" />
-                        <h2 className="font-bold text-sm">{bn ? 'সম্পন্ন হয়নি' : 'Not completed'}</h2>
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-1">
-                        {bn
-                          ? 'এই ডিউটিগুলো সম্পন্ন চিহ্নিত হয়নি, তাই তারা লাইনের সামনে আছে এবং পরের উপলব্ধ দিনে আবার পাবে। আসলে করে থাকলে "সম্পন্ন" চাপুন।'
-                          : 'These duties were never marked completed, so the member is back at the front of the line. If it was actually done, press "Completed".'}
-                      </p>
-                    </div>
-                    <ul className="divide-y divide-slate-200/80 dark:divide-slate-800 max-h-60 overflow-y-auto">
-                      {data.unfinished.map((h) => (
-                        <li key={h.date} className="px-4 py-2 flex items-center gap-2 text-xs">
-                          <span className="font-mono text-slate-500">{h.date}</span>
-                          <span className="font-semibold truncate flex-1 text-right">{h.assignedUserName}</span>
-                          {(data.canManage || h.assignedUserEmail?.toLowerCase() === me) && (
-                            <button
-                              disabled={!!busy}
-                              onClick={() => act('complete', h.date)}
-                              className="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[10px] font-bold disabled:opacity-50"
-                            >
-                              {bn ? 'সম্পন্ন' : 'Completed'}
-                            </button>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
-
-                {/* History */}
-                <section className="rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
-                  <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2">
-                    <History className="w-4 h-4 text-sky-500" />
-                    <h2 className="font-bold text-sm">{bn ? 'সম্পন্ন ডিউটি' : 'Completed duty history'}</h2>
-                    <button
-                      type="button"
-                      onClick={() => setExportOpen((v) => !v)}
-                      aria-expanded={exportOpen}
-                      className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 px-2.5 py-1 text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:bg-sky-500/10 transition-colors"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      {bn ? 'ডাউনলোড' : 'Download'}
-                    </button>
-                  </div>
-                  {exportOpen && (
-                    <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/40 space-y-2">
-                      <p className="text-[11px] text-slate-500">
-                        {bn
-                          ? 'ছবি (PNG) সরাসরি শেয়ার করা যায়; CSV ফাইল Excel / Google Sheets এ খোলা যায়। তারিখ ফাঁকা রাখলে সব রেকর্ড আসবে।'
-                          : 'Image (PNG) to share directly, or CSV for Excel / Google Sheets. Leave the dates empty for all records.'}
-                      </p>
-                      <div className="grid grid-cols-2 gap-2">
-                        <label className="text-[11px] text-slate-500 space-y-1">
-                          <span className="block">{bn ? 'থেকে' : 'From'}</span>
-                          <input
-                            type="date"
-                            value={exportFrom}
-                            max={exportTo || data.today}
-                            onChange={(e) => setExportFrom(e.target.value)}
-                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-800 dark:text-slate-100"
-                          />
-                        </label>
-                        <label className="text-[11px] text-slate-500 space-y-1">
-                          <span className="block">{bn ? 'পর্যন্ত' : 'To'}</span>
-                          <input
-                            type="date"
-                            value={exportTo}
-                            min={exportFrom || undefined}
-                            max={data.today}
-                            onChange={(e) => setExportTo(e.target.value)}
-                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-800 dark:text-slate-100"
-                          />
-                        </label>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        {(['png', 'csv'] as const).map((f) => (
+                        </div>
+                        <span className={`text-[10px] font-mono font-bold shrink-0 px-1.5 py-0.5 rounded-md ${q.nextKind === 'assigned' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'bg-amber-500/10 text-amber-700 dark:text-amber-400'}`}>
+                          {q.nextDate ? prettyDate(q.nextDate) : '—'}
+                        </span>
+                        {data.canManage && (
                           <button
-                            key={f}
-                            type="button"
-                            onClick={() => downloadHistory(f)}
-                            disabled={exporting !== null}
-                            className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-60 ${
-                              f === 'png'
-                                ? 'bg-sky-600 hover:bg-sky-500 text-white'
-                                : 'border border-sky-500/50 text-sky-600 dark:text-sky-400 hover:bg-sky-500/10'
-                            }`}
+                            onClick={() => setAvailabilityFor(q.email)}
+                            className="p-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+                            title={bn ? 'অফ-ডে ও ছুটি' : 'Off-days & leave'}
+                            aria-label={`${name}: ${bn ? 'অফ-ডে ও ছুটি' : 'off-days & leave'}`}
                           >
-                            {exporting === f ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : f === 'png' ? <ImageIcon className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
-                            {exporting === f
-                              ? bn ? 'তৈরি হচ্ছে…' : 'Preparing…'
-                              : f === 'png'
-                              ? bn ? 'ছবি (PNG)' : 'Image (PNG)'
-                              : bn ? 'CSV (Excel)' : 'CSV (Excel)'}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  <ul className="divide-y divide-slate-200/80 dark:divide-slate-800 max-h-80 overflow-y-auto">
-                    {data.history.map((h) => (
-                      <li key={h.date} className="px-4 py-2 flex items-center gap-2 text-xs">
-                        <span className="font-mono text-slate-500">{h.date}</span>
-                        <span className="font-semibold truncate flex-1 text-right">{h.assignedUserName}</span>
-                        {data.canManage && h.date >= STRICT_ROTATION_START && h.status === 'completed' && (
-                          <button
-                            disabled={!!busy}
-                            onClick={() => act('uncomplete', h.date)}
-                            className="px-2 py-0.5 rounded-md border border-slate-300 dark:border-slate-700 text-[10px] font-bold text-slate-500 hover:text-rose-500 disabled:opacity-50"
-                            title={bn ? 'ভুল/ফেক হলে "সম্পন্ন হয়নি" করুন' : 'Wrong / fake? Mark as not completed'}
-                          >
-                            {bn ? 'আনডু' : 'Undo'}
+                            <CalendarOff className="w-3.5 h-3.5 text-rose-400" />
                           </button>
                         )}
                       </li>
-                    ))}
-                    {data.history.length === 0 && <li className="px-4 py-6 text-center text-xs text-slate-500">{bn ? 'কোনো রেকর্ড নেই' : 'No history yet'}</li>}
-                  </ul>
-                </section>
-
-                <p className="text-[11px] text-slate-500 leading-relaxed px-1">
-                  {bn
-                    ? 'অ্যালগরিদম: সিরিয়াল অনুযায়ী একে একে — যার শেষ ডিউটি সবচেয়ে আগে সে আগে পাবে। ডিউটি “সম্পন্ন” চিহ্নিত হলে তবেই সে লাইনের একদম পেছনে যায় এবং হিস্টরিতে যোগ হয়। সম্পন্ন না হলে (ছুটি / ব্যস্ত) সে লাইনের সামনে থাকে এবং পরের উপলব্ধ দিনে আবার পায়। অর্ডার বন্ধ থাকলে (ছুটির দিন) কাউকে অটো-অ্যাসাইন করা হয় না। কারো অফ-ডে বা ছুটির দিনে তাকে সাজেস্ট করা হয় না — সে তার জায়গা ধরে রাখে এবং পরের উপলব্ধ দিনে পায়। নতুন মেম্বার স্বয়ংক্রিয়ভাবে লাইনের পেছনে যুক্ত হবেন। এক রাউন্ডে প্রত্যেকে একবারই দেখাবে।'
-                    : 'Algorithm: strict serial rotation — whoever served longest ago is next, and only when a duty is marked Completed does that member move to the back of the line (and into the history). A duty not completed (holiday / busy) keeps them at the front, so they go again on their next available day. When orders are switched off (holiday) nobody is auto-assigned. A member is never suggested on their weekly off-day or while on leave — they keep their place and take their next available day. New members join the back of the line automatically. One round is shown, so each member appears once.'}
-                </p>
-              </div>
+                    );
+                  })}
+                  {data.queue.length === 0 && <li className="px-4 py-6 text-center text-xs text-slate-500">{bn ? 'রোটেশনে কেউ নেই' : 'Nobody in rotation'}</li>}
+                </ol>
+              </section>
             </div>
+
+            {/* Past duties never marked completed */}
+            {data.unfinished.length > 0 && (
+              <section className={`${CARD} overflow-hidden !border-amber-500/40`}>
+                <PanelHeader
+                  icon={<AlertTriangle className="w-4 h-4 text-amber-500" />}
+                  title={bn ? 'সম্পন্ন হয়নি' : 'Not completed'}
+                  sub={bn ? 'এরা লাইনের সামনে আছে এবং পরের উপলব্ধ দিনে আবার পাবে। করে থাকলে “সম্পন্ন” চাপুন।' : 'These members are back at the front of the line. If the duty was actually done, press “Completed”.'}
+                />
+                <ul className="p-2 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-1.5">
+                  {data.unfinished.map((h) => (
+                    <li key={h.date} className="rounded-xl px-3 py-2 flex items-center gap-2.5 bg-amber-500/[0.05] border border-amber-500/20">
+                      <img src={avatarFor(h.assignedUserName, h.assignedUserAvatar)} alt={h.assignedUserName} className="w-8 h-8 rounded-lg object-cover" />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-bold truncate">{h.assignedUserName}</p>
+                        <p className="text-[10px] font-mono text-slate-500">
+                          {wd(new Date(`${h.date}T00:00:00Z`).getUTCDay())}, {h.date}
+                        </p>
+                      </div>
+                      {(data.canManage || h.assignedUserEmail?.toLowerCase() === me) && (
+                        <button disabled={!!busy} onClick={() => act('complete', h.date)} className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[10px] font-bold disabled:opacity-50">
+                          {bn ? 'সম্পন্ন' : 'Completed'}
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            {/* Completed history */}
+            <section className={`${CARD} overflow-hidden`}>
+              <PanelHeader
+                icon={<History className="w-4 h-4 text-sky-500" />}
+                title={bn ? 'সম্পন্ন ডিউটি' : 'Completed duty history'}
+                sub={bn ? 'সর্বশেষ ৩০টি · পুরো হিস্টরি ডাউনলোড করুন' : 'Latest 30 · download the full history'}
+                action={
+                  <button
+                    type="button"
+                    onClick={() => setExportOpen((v) => !v)}
+                    aria-expanded={exportOpen}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${exportOpen ? 'bg-sky-600 text-white' : 'border border-sky-500/40 text-sky-700 dark:text-sky-400 hover:bg-sky-500/10'}`}
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {bn ? 'ডাউনলোড' : 'Download'}
+                  </button>
+                }
+              />
+              {exportOpen && (
+                <div className="px-4 sm:px-5 py-3 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/40 flex flex-col lg:flex-row lg:items-end gap-3">
+                  <div className="grid grid-cols-2 gap-2 flex-1 max-w-md">
+                    <label className="text-[11px] text-slate-500 space-y-1">
+                      <span className="block font-semibold">{bn ? 'থেকে' : 'From'}</span>
+                      <input type="date" value={exportFrom} max={exportTo || data.today} onChange={(e) => setExportFrom(e.target.value)} className={DATE_INPUT} />
+                    </label>
+                    <label className="text-[11px] text-slate-500 space-y-1">
+                      <span className="block font-semibold">{bn ? 'পর্যন্ত' : 'To'}</span>
+                      <input type="date" value={exportTo} min={exportFrom || undefined} max={data.today} onChange={(e) => setExportTo(e.target.value)} className={DATE_INPUT} />
+                    </label>
+                  </div>
+                  <div className="flex gap-2">
+                    {(['png', 'csv'] as const).map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() => downloadHistory(f)}
+                        disabled={exporting !== null}
+                        className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-colors disabled:opacity-60 ${f === 'png' ? 'bg-sky-600 hover:bg-sky-500 text-white' : 'border border-sky-500/50 text-sky-700 dark:text-sky-400 hover:bg-sky-500/10'}`}
+                      >
+                        {exporting === f ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : f === 'png' ? <ImageIcon className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
+                        {exporting === f ? (bn ? 'তৈরি হচ্ছে…' : 'Preparing…') : f === 'png' ? (bn ? 'ছবি (PNG)' : 'Image (PNG)') : 'CSV (Excel)'}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[10px] text-slate-500 lg:ml-auto lg:max-w-[16rem]">{bn ? 'তারিখ ফাঁকা রাখলে সব রেকর্ড আসবে।' : 'Leave the dates empty to include every record.'}</p>
+                </div>
+              )}
+              {data.history.length === 0 ? (
+                <p className="px-4 py-10 text-center text-xs text-slate-500">{bn ? 'এখনও কোনো সম্পন্ন ডিউটি নেই' : 'No completed duties yet'}</p>
+              ) : (
+                <div className="max-h-[26rem] overflow-y-auto">
+                  <table className="w-full text-xs">
+                    <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur text-[10px] uppercase tracking-wider text-slate-500">
+                      <tr>
+                        <th className="text-left font-bold px-4 sm:px-5 py-2">{bn ? 'তারিখ' : 'Date'}</th>
+                        <th className="text-left font-bold px-2 py-2">{bn ? 'মেম্বার' : 'Member'}</th>
+                        <th className="text-left font-bold px-2 py-2 hidden md:table-cell">{bn ? 'অ্যাসাইন করেছেন' : 'Assigned by'}</th>
+                        <th className="text-right font-bold px-4 sm:px-5 py-2">{bn ? 'স্ট্যাটাস' : 'Status'}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/80">
+                      {data.history.map((h) => (
+                        <tr key={h.date} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
+                          <td className="px-4 sm:px-5 py-2.5 whitespace-nowrap">
+                            <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{h.date}</span>
+                            <span className="ml-2 text-[10px] text-slate-400">{wd(new Date(`${h.date}T00:00:00Z`).getUTCDay())}</span>
+                          </td>
+                          <td className="px-2 py-2.5">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <img src={avatarFor(h.assignedUserName, h.assignedUserAvatar)} alt={h.assignedUserName} className="w-7 h-7 rounded-lg object-cover shrink-0" />
+                              <span className="font-semibold truncate">{h.assignedUserName}</span>
+                            </div>
+                          </td>
+                          <td className="px-2 py-2.5 text-slate-500 truncate max-w-[16rem] hidden md:table-cell">{h.assignedByName || '—'}</td>
+                          <td className="px-4 sm:px-5 py-2.5 text-right whitespace-nowrap">
+                            <span className={`${CHIP} bg-sky-500/10 text-sky-700 dark:text-sky-300`}>
+                              <CheckCircle2 className="w-3 h-3" /> {bn ? 'সম্পন্ন' : 'Completed'}
+                            </span>
+                            {data.canManage && h.date >= STRICT_ROTATION_START && h.status === 'completed' && (
+                              <button
+                                disabled={!!busy}
+                                onClick={() => act('uncomplete', h.date)}
+                                className={`${BTN_SMALL_GHOST} ml-2 !py-1 hover:!text-rose-500`}
+                                title={bn ? 'ভুল/ফেক হলে "সম্পন্ন হয়নি" করুন' : 'Wrong / fake? Mark as not completed'}
+                              >
+                                {bn ? 'আনডু' : 'Undo'}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
           </>
         ) : null}
       </main>

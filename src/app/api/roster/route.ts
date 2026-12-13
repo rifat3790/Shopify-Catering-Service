@@ -85,6 +85,7 @@ export async function GET(request: Request) {
             assignedUserName: h.assignedUserName,
             assignedUserEmail: h.assignedUserEmail,
             assignedUserAvatar: h.assignedUserAvatar,
+            assignedByName: h.assignedByName || '',
             status: h.status,
           })),
           // Past duties never marked completed: those members are back at the front of the line
