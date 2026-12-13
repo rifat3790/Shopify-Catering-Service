@@ -210,13 +210,18 @@ export async function acceptSuggestion(requester: Requester, date: string) {
   return duty;
 }
 
-/** Member declines: they are skipped for that date and the rotation picks the next fair member. */
-export async function declineSuggestion(requester: Requester, date: string) {
+/**
+ * "Can't make it": the scheduled member is skipped for that date and the next member in line takes it.
+ * The member themself, or an admin / super admin on their behalf.
+ */
+export async function declineSuggestion(requester: Requester, date: string, isAdmin = false) {
   const state = await loadRosterState();
   assertActionableDate(state, date);
   const sug = suggestionFor(state.result, date);
-  if (!sug || sug.email !== requester.email) throw new RosterError('You are not the suggested member for this date.', 403);
-  const me = findMember(state, requester.email);
+  if (!sug) throw new RosterError('Nobody is scheduled on this date (it may already be confirmed).', 409);
+  if (!isAdmin && sug.email !== requester.email) throw new RosterError('You are not the scheduled member for this date.', 403);
+  const me = findMember(state, sug.email);
+  const by = sug.email === requester.email ? '' : actorName(state, requester);
 
   const plan: any = await RosterPlan.findOne({ date }).lean();
   const unpin = norm(plan?.pinnedEmail) === me.email ? { pinnedEmail: '', pinnedByEmail: '', pinnedByName: '' } : {};
@@ -229,7 +234,9 @@ export async function declineSuggestion(requester: Requester, date: string) {
     createNotification({
       type: 'duty',
       title: 'Roster suggestion declined',
-      message: `${me.name} can't take catering duty on ${date}; the roster moved to the next member`,
+      message: by
+        ? `${by} skipped ${me.name} for catering duty on ${date}; the roster moved to the next member`
+        : `${me.name} can't take catering duty on ${date}; the roster moved to the next member`,
       actorName: me.name,
       actorEmail: me.email,
       actorAvatar: me.avatar || '',

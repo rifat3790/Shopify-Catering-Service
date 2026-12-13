@@ -114,7 +114,7 @@ const DATE_INPUT =
 
 function PanelHeader({ icon, title, sub, action }: { icon: React.ReactNode; title: string; sub?: string; action?: React.ReactNode }) {
   return (
-    <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-3 bg-gradient-to-r from-slate-50/80 to-transparent dark:from-slate-800/30">
+    <div className="px-4 sm:px-5 py-3.5 rounded-t-2xl border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center gap-3 bg-gradient-to-r from-slate-50/80 to-transparent dark:from-slate-800/30">
       <span className="w-8 h-8 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 flex items-center justify-center shrink-0 shadow-sm">{icon}</span>
       <div className="min-w-0 flex-1">
         <h2 className="font-bold text-sm text-slate-900 dark:text-white">{title}</h2>
@@ -380,7 +380,7 @@ function RosterPageContent() {
                       {bn ? 'আজ ডিউটিতে' : 'On duty today'} · {prettyDate(data.today)}
                     </p>
                     {t && t.kind !== 'open' ? (
-                      <div className="relative mt-3 flex items-center gap-3.5">
+                      <div className="relative mt-3 flex flex-wrap items-center gap-3.5">
                         <img src={avatarFor(tName, tAvatar)} alt={tName} className="w-14 h-14 rounded-2xl object-cover ring-2 ring-amber-300/70 shadow-md" />
                         <div className="min-w-0 flex-1">
                           <p className="text-lg sm:text-xl font-bold truncate">
@@ -565,7 +565,7 @@ function RosterPageContent() {
 
             <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
               {/* Upcoming roster */}
-              <section className={`xl:col-span-2 ${CARD} overflow-hidden`}>
+              <section className={`xl:col-span-2 ${CARD}`}>
                 <PanelHeader
                   icon={<CalendarClock className="w-4 h-4 text-emerald-500" />}
                   title={bn ? 'আসন্ন ডিউটি রোস্টার' : 'Upcoming roster'}
@@ -673,9 +673,14 @@ function RosterPageContent() {
                                   <CheckCircle2 className="w-3.5 h-3.5" /> {bn ? 'সম্পন্ন' : 'Completed'}
                                 </button>
                               ))}
-                            {isMine && d.kind === 'suggested' && (
-                              <button disabled={!!busy} onClick={() => act('decline', d.date)} className={BTN_SMALL_GHOST} title={bn ? 'এই দিন পারবেন না — পরের জনকে দেওয়া হবে' : "Can't do this day — it moves to the next member"}>
-                                {bn ? 'পারব না' : "Can't make it"}
+                            {d.kind === 'suggested' && (isMine || data.canManage) && (
+                              <button
+                                disabled={!!busy}
+                                onClick={() => act('decline', d.date)}
+                                className={`${BTN_SMALL_GHOST} ${isMine ? '' : 'hidden sm:inline-flex'}`}
+                                title={bn ? 'এই দিন পারবে না — পরের জনকে দেওয়া হবে' : "Can't do this day — it moves to the next member"}
+                              >
+                                {isMine ? (bn ? 'পারব না' : "Can't make it") : bn ? 'স্কিপ' : 'Skip'}
                               </button>
                             )}
                             {data.canManage && (
@@ -695,7 +700,7 @@ function RosterPageContent() {
                         </div>
 
                         {d.unavailable.length > 0 && (
-                          <p className="mt-2 ml-[4.25rem] text-[10px] text-slate-500 flex flex-wrap gap-1">
+                          <p className="mt-2 sm:ml-[4.25rem] text-[10px] text-slate-500 flex flex-wrap gap-1">
                             {d.unavailable.map((u) => (
                               <span key={u.email} className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800/60">
                                 {u.reason === 'leave' ? <Plane className="w-3 h-3 text-sky-500" /> : <CalendarOff className="w-3 h-3 text-rose-400" />}
@@ -706,7 +711,7 @@ function RosterPageContent() {
                         )}
 
                         {data.canManage && editing === d.date && (
-                          <div className="mt-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center gap-2">
+                          <div className="mt-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center gap-2">
                             <LuxurySelect
                               value={pickEmail}
                               onChange={setPickEmail}
@@ -718,7 +723,17 @@ function RosterPageContent() {
                               searchable
                               className="flex-1"
                             />
-                            <div className="flex flex-wrap gap-1.5">
+                            <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
+                              {d.kind === 'suggested' && (
+                                <button
+                                  disabled={!!busy}
+                                  onClick={() => act('decline', d.date)}
+                                  className="px-3 py-2 rounded-xl border border-rose-500/40 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-xs font-bold disabled:opacity-50"
+                                  title={bn ? 'এই দিন এই মেম্বারকে বাদ দিন — পরের জন পাবে' : 'Skip this member for this day — the next in line takes it'}
+                                >
+                                  {bn ? `${nameOf(email).split(' ')[0]} স্কিপ` : `Skip ${nameOf(email).split(' ')[0]}`}
+                                </button>
+                              )}
                               {d.kind !== 'assigned' && (
                                 <button
                                   disabled={!pickEmail || !!busy}
@@ -758,7 +773,7 @@ function RosterPageContent() {
               </section>
 
               {/* Rotation serial */}
-              <section className={`${CARD} overflow-hidden xl:sticky xl:top-6`}>
+              <section className={`${CARD} xl:sticky xl:top-6`}>
                 <PanelHeader
                   icon={<ListOrdered className="w-4 h-4 text-amber-500" />}
                   title={bn ? 'সবার সিরিয়াল' : 'Rotation serial'}
@@ -904,8 +919,8 @@ function RosterPageContent() {
               {data.history.length === 0 ? (
                 <p className="px-4 py-10 text-center text-xs text-slate-500">{bn ? 'এখনও কোনো সম্পন্ন ডিউটি নেই' : 'No completed duties yet'}</p>
               ) : (
-                <div className="max-h-[26rem] overflow-y-auto">
-                  <table className="w-full text-xs">
+                <div className="max-h-[26rem] overflow-auto">
+                  <table className="w-full min-w-[30rem] text-xs">
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur text-[10px] uppercase tracking-wider text-slate-500">
                       <tr>
                         <th className="text-left font-bold px-4 sm:px-5 py-2">{bn ? 'তারিখ' : 'Date'}</th>

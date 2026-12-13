@@ -153,7 +153,7 @@ export async function POST(request: Request) {
         break;
       }
       case 'decline':
-        await declineSuggestion(auth, date);
+        await declineSuggestion(auth, date, isAdminRole(auth));
         message = 'Declined — the roster moved to the next member';
         break;
       case 'suggest':

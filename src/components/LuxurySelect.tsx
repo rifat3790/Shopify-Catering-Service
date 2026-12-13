@@ -18,7 +18,7 @@ interface LuxurySelectProps {
   className?: string;
   triggerClassName?: string;
   align?: 'left' | 'right';
-  direction?: 'down' | 'up';
+  direction?: 'down' | 'up' | 'auto';
   searchable?: boolean;
 }
 
@@ -31,11 +31,12 @@ export default function LuxurySelect({
   className = '',
   triggerClassName = '',
   align = 'left',
-  direction = 'down',
+  direction = 'auto',
   searchable,
 }: LuxurySelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [openUp, setOpenUp] = useState(direction === 'up');
   const containerRef = useRef<HTMLDivElement>(null);
 
   const selected = options.find((o) => o.value === value);
@@ -75,7 +76,17 @@ export default function LuxurySelect({
       <button
         type="button"
         disabled={disabled}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          if (!open && direction === 'auto' && containerRef.current) {
+            // Open upward when the list would not fit below the trigger but fits better above it
+            const r = containerRef.current.getBoundingClientRect();
+            const below = window.innerHeight - r.bottom;
+            setOpenUp(below < 320 && r.top > below);
+          } else if (!open) {
+            setOpenUp(direction === 'up');
+          }
+          setOpen((o) => !o);
+        }}
         className={`w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 hover:border-amber-500/70 dark:hover:border-amber-400/70 text-xs font-semibold text-slate-900 dark:text-white flex items-center justify-between gap-2 shadow-sm transition-all disabled:opacity-50 ${triggerClassName}`}
       >
         <span className={`truncate ${!selected ? 'text-slate-400 dark:text-slate-500' : ''}`}>
@@ -93,7 +104,7 @@ export default function LuxurySelect({
           className={`absolute ${
             align === 'right' ? 'right-0' : 'left-0'
           } ${
-            direction === 'up' ? 'bottom-full mb-2' : 'top-full mt-2'
+            openUp ? 'bottom-full mb-2' : 'top-full mt-2'
           } z-50 min-w-full w-64 sm:w-72 rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-amber-500/40 shadow-2xl backdrop-blur-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150`}
         >
           {/* Top Accent Gradient */}
