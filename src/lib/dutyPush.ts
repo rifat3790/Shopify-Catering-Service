@@ -2,7 +2,7 @@ import { connectToDatabase } from './mongodb';
 import DutyAssignment from './models/DutyAssignment';
 import PushSubscription from './models/PushSubscription';
 import { sendPush } from './pushService';
-import { getBangladeshTimeInfo } from './telegramService';
+import { getBangladeshTimeInfo, getDutyAlertMinutes } from './telegramService';
 import type { DailyDutyAssignment } from './types';
 
 type DutyLike = Pick<DailyDutyAssignment, 'date' | 'assignedUserEmail' | 'assignedUserName'> &
@@ -120,13 +120,13 @@ async function sendTodayAlertOnce(d: DutyLike): Promise<'sent' | 'failed' | 'ski
 }
 
 /**
- * Scheduler step (runs every few minutes): from 7:00 AM Bangladesh time, sends today's duty member
+ * Scheduler step (runs every few minutes): from the duty alert time (default 8:30 AM Bangladesh time), sends today's duty member
  * the urgent alert once. Claimed atomically so parallel runs never send twice; released if it could not be delivered.
  */
 export async function pushTodayDutyIfDue(): Promise<string | null> {
   try {
     const { todayStr, totalMinutes } = getBangladeshTimeInfo();
-    if (totalMinutes < 7 * 60) return null;
+    if (totalMinutes < (await getDutyAlertMinutes())) return null;
     const conn = await connectToDatabase();
     if (!conn || !DutyAssignment) return null;
 

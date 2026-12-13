@@ -3,7 +3,7 @@ import RosterPlan from './models/RosterPlan';
 import RosterAvailability from './models/RosterAvailability';
 import Setting from './models/Setting';
 import { getAllUsers, getAllDailyDuties, getDailyDutyForDate, assignDailyDuty, claimDailyDutyIfOpen } from './dataStore';
-import { getBangladeshTimeInfo, notifyDutyIfDue } from './telegramService';
+import { getBangladeshTimeInfo, notifyDutyIfDue, getDutyAlertMinutes } from './telegramService';
 import { pushDutyAssigned, pushDutyMovedAway } from './dutyPush';
 import { sendPush } from './pushService';
 import { createNotification } from './notificationService';
@@ -384,4 +384,63 @@ export async function removeLeave(requester: Requester, email: string, leaveId: 
   );
   if (!res.modifiedCount) throw new RosterError('Leave not found.', 404);
   return { member };
+}
+
+export const ROSTER_AUTO_ASSIGNER = 'Duty Roster (auto-assigned)';
+
+/**
+ * Scheduler step: at the duty alert time (default 8:30 AM Bangladesh time) today's roster suggestion is
+ * confirmed automatically if nobody has accepted or been assigned yet. The insert is atomic on the date,
+ * so overlapping scheduler runs, a member accepting at the same moment, or an admin assignment can never
+ * produce two duties. Then the member gets the push alert and the Telegram group gets the announcement.
+ */
+export async function autoAssignTodayFromRoster(): Promise<string | null> {
+  try {
+    const { todayStr, totalMinutes } = getBangladeshTimeInfo();
+    if (totalMinutes < (await getDutyAlertMinutes())) return null;
+    const conn = await connectToDatabase();
+    if (!conn || !RosterPlan) return null;
+
+    // Cheap exit on every later run of the day
+    const existing = await getDailyDutyForDate(todayStr).catch(() => null);
+    if (existing) return null;
+
+    const state = await loadRosterState();
+    const today = state.result.days.find((d) => d.date === todayStr);
+    if (!today || today.kind === 'assigned') return null; // not a working day / already taken
+    if (today.kind === 'open' || !today.suggestion) return 'roster_no_eligible_member_today';
+
+    const member = state.members.find((m) => m.email === today.suggestion!.email);
+    if (!member) return null;
+
+    const duty = await claimDailyDutyIfOpen({
+      date: todayStr,
+      assignedUserId: member.id,
+      assignedUserName: member.name,
+      assignedUserEmail: member.email,
+      assignedUserAvatar: member.avatar,
+      assignedUserPhone: member.phone,
+      assignedByUserId: 'roster',
+      assignedByName: ROSTER_AUTO_ASSIGNER,
+    });
+    if (!duty) return null; // someone else got there first
+    await RosterPlan.deleteOne({ date: todayStr }).catch(() => {});
+
+    // Awaited (not deferred): this runs inside the scheduler request
+    await pushDutyAssigned(duty).catch((e) => console.warn('Duty push skipped:', e));
+    await notifyDutyIfDue(duty).catch((e) => console.warn('Telegram duty notify skipped:', e));
+    await createNotification({
+      type: 'duty',
+      title: "Today's catering duty confirmed",
+      message: `${member.name} was automatically assigned today's catering duty by the roster`,
+      actorName: member.name,
+      actorEmail: member.email,
+      actorAvatar: member.avatar || '',
+      link: '/roster',
+    }).catch(() => null);
+    return `roster_auto_assigned_${todayStr}`;
+  } catch (e) {
+    console.warn('autoAssignTodayFromRoster error:', e);
+    return null;
+  }
 }

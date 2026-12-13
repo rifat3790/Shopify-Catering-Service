@@ -13,9 +13,13 @@ import {
   Truck, 
   X, 
   Calendar,
-  AlertTriangle
+  AlertTriangle,
+  CalendarClock,
+  Bot
 } from 'lucide-react';
 import { subscribeLiveChange } from '@/lib/liveSync';
+import { auth } from '@/lib/firebase';
+import Link from 'next/link';
 
 /** True while a light theme is active (follows theme switches live). */
 function useIsLightMode(): boolean {
@@ -82,10 +86,12 @@ export default function DailyDutyNotificationDialog() {
   const c = isLight ? LIGHT : DARK;
   const [duty, setDuty] = useState<DailyDutyAssignment | null>(null);
   const [isOpen, setIsOpen] = useState(false);
-  // Duty is auto-accepted when an admin assigns it. This dialog only informs the member,
-  // once per assignment (keyed by date + duty id + assignment time), via popup + browser notification.
-  const seenKeyFor = (d: DailyDutyAssignment, email: string) =>
-    `duty_seen_${d.date}_${d.id}_${d.updatedAt || ''}_${email.toLowerCase()}`;
+  // Shown to the member on their duty day: once per sign-in (a new login that day shows it again),
+  // and again if the duty is reassigned to them. Reloading within the same session does not repeat it.
+  const seenKeyFor = (d: DailyDutyAssignment, email: string) => {
+    const session = auth.currentUser?.metadata?.lastSignInTime || 'session';
+    return `duty_seen_${d.date}_${d.id}_${d.updatedAt || ''}_${email.toLowerCase()}_${session}`;
+  };
 
   const safeGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
   const safeSet = (k: string) => { try { localStorage.setItem(k, '1'); } catch { } };
@@ -115,11 +121,9 @@ export default function DailyDutyNotificationDialog() {
           try {
             if (typeof Notification !== 'undefined') {
               const show = () => new Notification(
-                language === 'bn' ? 'আজ আপনার ক্যাটারিং দায়িত্ব' : "You're on catering duty today",
+                "You're on catering duty today",
                 {
-                  body: language === 'bn'
-                    ? `${todayDuty.date} তারিখের ক্যাটারিং দায়িত্বের জন্য আপনাকে নির্বাচন করা হয়েছে।`
-                    : `You have been selected for catering duty on ${todayDuty.date}.`,
+                  body: `Hi ${todayDuty.assignedUserName}, today's team catering duty is yours. Open the portal for details.`,
                   icon: '/favicon.ico',
                   tag: key,
                 }
@@ -150,6 +154,22 @@ export default function DailyDutyNotificationDialog() {
 
   if (!isOpen || !duty) return null;
 
+  const autoAssigned = /roster/i.test(duty.assignedByName || '');
+  const prettyDate = (() => {
+    const d = new Date(`${duty.date}T00:00:00Z`);
+    return Number.isNaN(d.getTime())
+      ? duty.date
+      : d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  })();
+  const DEFAULT_TASKS = [
+    { title: 'Collect catering payments', body: 'Collect the bill amount from team members before placing the order.' },
+    { title: 'Purchase refreshments', body: 'Buy fresh food and snacks from the canteen or caterer.' },
+    { title: 'Deliver and distribute', body: 'Make sure every member receives their order on time.' },
+  ];
+  const tasks = duty.tasks && duty.tasks.length > 0
+    ? duty.tasks.map((t, i) => ({ title: t, body: DEFAULT_TASKS[i]?.body && duty.tasks!.length === 3 ? DEFAULT_TASKS[i].body : '' }))
+    : DEFAULT_TASKS;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-300">
       <div className={`w-full max-w-lg rounded-3xl p-6 sm:p-7 shadow-2xl relative overflow-hidden ${c.card}`}>
@@ -173,19 +193,17 @@ export default function DailyDutyNotificationDialog() {
             <Sparkles className="w-6 h-6 animate-pulse" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${c.dateChip}`}>
-                {duty.date}
+                {prettyDate}
               </span>
               <span className={`text-xs font-semibold flex items-center gap-1 ${c.todayLabel}`}>
                 <Calendar className="w-3.5 h-3.5" />
-                {language === 'bn' ? 'আজকের দায়িত্ব' : "Today's Catering Duty"}
+                Today&apos;s Catering Duty
               </span>
             </div>
             <h2 className={`text-xl font-bold font-serif mt-0.5 pr-10 ${c.title}`}>
-              {language === 'bn' 
-                ? 'অভিনন্দন! আজ আপনার ক্যাটারিং দায়িত্ব' 
-                : 'Congratulations! You are on Catering Duty Today'}
+              You&apos;re on catering duty today
             </h2>
           </div>
         </div>
@@ -193,13 +211,18 @@ export default function DailyDutyNotificationDialog() {
         {/* Main message */}
         <div className={`p-4 rounded-2xl text-xs sm:text-sm leading-relaxed mb-4 ${c.message}`}>
           <p className="font-medium">
-            {language === 'bn'
-              ? `প্রিয় ${duty.assignedUserName}, অ্যাডমিন কর্তৃক আজকের দিনের ক্যাটারিং দায়িত্ব আপনাকে অর্পণ করা হয়েছে। অনুগ্রহ করে মেম্বারদের টাকা সংগ্রহ, নাস্তা ক্রয় এবং সঠিক সময়ে পরিবেশন নিশ্চিত করুন।`
-              : `Dear ${duty.assignedUserName}, today's team catering duty has been assigned to you. Please collect catering payments, purchase refreshments, and deliver dishes on time.`}
+            Hi {duty.assignedUserName}, today&apos;s team catering duty is assigned to you. Please collect payments,
+            arrange the refreshments and make sure everything is delivered on time. Thank you for looking after the team!
+          </p>
+          <p className="mt-2 pt-2 text-xs flex items-center gap-1.5 border-t border-current/10 opacity-90">
+            {autoAssigned ? <Bot className="w-3.5 h-3.5 shrink-0" /> : <CalendarClock className="w-3.5 h-3.5 shrink-0" />}
+            {autoAssigned
+              ? 'Assigned automatically by the duty roster based on fair rotation.'
+              : `Assigned by ${duty.assignedByName || 'an administrator'}.`}
           </p>
           {duty.instructions && (
             <p className={`mt-2 text-xs italic pt-2 ${c.instructions}`}>
-              <strong>{language === 'bn' ? 'অ্যাডমিন নির্দেশাবলী:' : 'Instructions:'}</strong> {duty.instructions}
+              <strong>Note:</strong> {duty.instructions}
             </p>
           )}
         </div>
@@ -207,61 +230,42 @@ export default function DailyDutyNotificationDialog() {
         {/* Task Checklist */}
         <div className="space-y-2.5 mb-6">
           <p className={`text-xs font-bold uppercase tracking-wider ${c.sectionLabel}`}>
-            {language === 'bn' ? 'আপনার ৩টি প্রধান দায়িত্ব:' : 'Your 3 Core Responsibilities:'}
+            Today&apos;s responsibilities
           </p>
-
-          <div className={`flex items-start gap-3 p-3 rounded-xl ${c.task}`}>
-            <div className={`p-1.5 rounded-lg mt-0.5 ${c.iconMoney}`}>
-              <Coins className="w-4 h-4" />
-            </div>
-            <div>
-              <h4 className={`text-xs font-bold ${c.taskTitle}`}>
-                {language === 'bn' ? '১. টাকা সংগ্রহ (Collect Money)' : '1. Collect Catering Cash / Payment'}
-              </h4>
-              <p className={`text-[11px] mt-0.5 ${c.taskBody}`}>
-                {language === 'bn' ? 'সকল সহকর্মীদের থেকে ক্যাটারিং বিল সংগ্রহ করুন।' : 'Collect bill amounts from team members before placing food order.'}
-              </p>
-            </div>
-          </div>
-
-          <div className={`flex items-start gap-3 p-3 rounded-xl ${c.task}`}>
-            <div className={`p-1.5 rounded-lg mt-0.5 ${c.iconBuy}`}>
-              <ShoppingBag className="w-4 h-4" />
-            </div>
-            <div>
-              <h4 className={`text-xs font-bold ${c.taskTitle}`}>
-                {language === 'bn' ? '২. নাস্তা ক্রয় (Purchase Food & Snacks)' : '2. Purchase Refreshments'}
-              </h4>
-              <p className={`text-[11px] mt-0.5 ${c.taskBody}`}>
-                {language === 'bn' ? 'ক্যান্টিন বা দোকান থেকে গরম ও সুস্বাদু নাস্তা ক্রয় করে আনুন।' : 'Purchase fresh and hot dishes from canteen or caterer.'}
-              </p>
-            </div>
-          </div>
-
-          <div className={`flex items-start gap-3 p-3 rounded-xl ${c.task}`}>
-            <div className={`p-1.5 rounded-lg mt-0.5 ${c.iconServe}`}>
-              <Truck className="w-4 h-4" />
-            </div>
-            <div>
-              <h4 className={`text-xs font-bold ${c.taskTitle}`}>
-                {language === 'bn' ? '৩. যথাসময়ে পরিবেশন (Deliver & Serve)' : '3. Deliver to Team Members'}
-              </h4>
-              <p className={`text-[11px] mt-0.5 ${c.taskBody}`}>
-                {language === 'bn' ? 'অফিসের সকল মেম্বারদের মাঝে নাস্তা সুন্দরভাবে বিতরণ করুন।' : 'Distribute the ordered food to all respective members.'}
-              </p>
-            </div>
-          </div>
+          {tasks.map((t, i) => {
+            const Icon = [Coins, ShoppingBag, Truck][i % 3];
+            const tone = [c.iconMoney, c.iconBuy, c.iconServe][i % 3];
+            return (
+              <div key={i} className={`flex items-start gap-3 p-3 rounded-xl ${c.task}`}>
+                <div className={`p-1.5 rounded-lg mt-0.5 ${tone}`}>
+                  <Icon className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className={`text-xs font-bold ${c.taskTitle}`}>{i + 1}. {t.title}</h4>
+                  {t.body && <p className={`text-[11px] mt-0.5 ${c.taskBody}`}>{t.body}</p>}
+                </div>
+              </div>
+            );
+          })}
         </div>
 
         {/* Action Buttons */}
         <div className="flex items-center gap-3">
+          <Link
+            href="/roster"
+            onClick={handleDismiss}
+            className={`py-3 px-4 rounded-2xl text-sm font-bold flex items-center justify-center gap-2 transition-colors ${c.close}`}
+          >
+            <CalendarClock className="w-4 h-4" />
+            <span>View roster</span>
+          </Link>
           <button
             type="button"
             onClick={handleDismiss}
             className="flex-1 py-3 px-4 rounded-2xl bg-gradient-to-r from-amber-500 to-emerald-500 hover:from-amber-400 hover:to-emerald-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 transition-all hover:scale-[1.02] active:scale-[0.98]"
           >
             <CheckCircle2 className="w-4 h-4" />
-            <span>{language === 'bn' ? 'ঠিক আছে (OK, Got it)' : 'OK, Got it'}</span>
+            <span>Got it</span>
           </button>
         </div>
 

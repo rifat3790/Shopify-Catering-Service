@@ -61,6 +61,7 @@ export default function TelegramBotPanel() {
   const [morningAlertEnabled, setMorningAlertEnabled] = useState(true);
   const [morningAlertTime, setMorningAlertTime] = useState('08:20');
   const [dutyAlertEnabled, setDutyAlertEnabled] = useState(true);
+  const [dutyAlertTime, setDutyAlertTime] = useState('08:30');
   const [cutoffAlertEnabled, setCutoffAlertEnabled] = useState(true);
   const [sendTableImageOnClose, setSendTableImageOnClose] = useState(true);
   const [logs, setLogs] = useState<LogItem[]>([]);
@@ -89,6 +90,7 @@ export default function TelegramBotPanel() {
         setMorningAlertEnabled(d.morningAlertEnabled !== false);
         setMorningAlertTime(d.morningAlertTime || '08:20');
         setDutyAlertEnabled(d.dutyAlertEnabled !== false);
+        setDutyAlertTime(d.dutyAlertTime || '08:30');
         setCutoffAlertEnabled(d.cutoffAlertEnabled !== false);
         setSendTableImageOnClose(d.sendTableImageOnClose !== false);
         setLogs(Array.isArray(d.logs) ? d.logs : []);
@@ -133,6 +135,7 @@ export default function TelegramBotPanel() {
           morningAlertEnabled,
           morningAlertTime,
           dutyAlertEnabled,
+          dutyAlertTime,
           cutoffAlertEnabled,
           sendTableImageOnClose,
         },
@@ -244,6 +247,7 @@ export default function TelegramBotPanel() {
             morningAlertEnabled,
             morningAlertTime,
             dutyAlertEnabled,
+            dutyAlertTime,
             cutoffAlertEnabled,
             sendTableImageOnClose,
           },
@@ -510,21 +514,29 @@ export default function TelegramBotPanel() {
             </div>
 
             {/* Duty Alert */}
-            <label className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 cursor-pointer">
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-white flex items-center gap-1.5">
-                  <UserCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>Instant Daily Responsibility Broadcast</span>
-                </p>
-                <p className="text-[11px] text-slate-400">Posts member name when assigned duty</p>
+            <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-2.5">
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <UserCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span>Today&apos;s Duty Announcement</span>
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    At this time the roster auto-confirms today&apos;s duty (if nobody accepted yet) and posts the member&apos;s name
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={dutyAlertEnabled}
+                  onChange={(e) => setDutyAlertEnabled(e.target.checked)}
+                  className="w-4 h-4 accent-emerald-500 shrink-0"
+                />
+              </label>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="text-[11px] text-slate-400 font-mono">Announcement Time (BDT):</span>
+                <LuxuryTimePicker value={dutyAlertTime} onChange={setDutyAlertTime} />
               </div>
-              <input
-                type="checkbox"
-                checked={dutyAlertEnabled}
-                onChange={(e) => setDutyAlertEnabled(e.target.checked)}
-                className="w-4 h-4 accent-emerald-500 shrink-0"
-              />
-            </label>
+            </div>
 
             {/* Cutoff Table Image Alert */}
             <label className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 cursor-pointer">

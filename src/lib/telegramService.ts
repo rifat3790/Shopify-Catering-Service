@@ -43,6 +43,7 @@ export interface TelegramSettingsData {
   morningAlertEnabled: boolean;
   morningAlertTime: string; // HH:mm in BDT, default '08:20'
   dutyAlertEnabled: boolean;
+  dutyAlertTime: string; // HH:mm in BDT, default '08:30' — today's duty is auto-confirmed and announced at this time
   cutoffAlertEnabled: boolean;
   sendTableImageOnClose: boolean;
   lastMorningAlertDate?: string; // 'YYYY-MM-DD'
@@ -64,6 +65,7 @@ export const DEFAULT_TELEGRAM_SETTINGS: TelegramSettingsData = {
   morningAlertEnabled: true,
   morningAlertTime: '08:20',
   dutyAlertEnabled: true,
+  dutyAlertTime: '08:30',
   cutoffAlertEnabled: true,
   sendTableImageOnClose: true,
   logs: [],
@@ -80,6 +82,26 @@ export function getBangladeshTimeInfo() {
   const minutes = bdTime.getMinutes();
   const totalMinutes = hours * 60 + minutes;
   return { bdTime, todayStr, hours, minutes, totalMinutes };
+}
+
+/** "HH:mm" -> minutes after midnight; invalid values fall back to the default. */
+export function hhmmToMinutes(value: string | undefined, fallback: string): number {
+  const ok = (v?: string) => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+  const [h, m] = (ok(value) ? value! : fallback).split(':').map(Number);
+  return h * 60 + m;
+}
+
+/** Bangladesh time (minutes after midnight) at which today's duty is auto-confirmed and announced. */
+export async function getDutyAlertMinutes(): Promise<number> {
+  const settings = await getTelegramSettings().catch(() => DEFAULT_TELEGRAM_SETTINGS);
+  return hhmmToMinutes(settings.dutyAlertTime, DEFAULT_TELEGRAM_SETTINGS.dutyAlertTime);
+}
+
+/** "08:30" -> "8:30 AM" */
+export function formatClock(hhmm: string): string {
+  const mins = hhmmToMinutes(hhmm, '08:30');
+  const h = Math.floor(mins / 60);
+  return `${h % 12 || 12}:${String(mins % 60).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
 }
 
 export async function getTelegramSettings(): Promise<TelegramSettingsData> {
@@ -130,6 +152,7 @@ const EDITABLE_TELEGRAM_FIELDS: (keyof TelegramSettingsData)[] = [
   'morningAlertEnabled',
   'morningAlertTime',
   'dutyAlertEnabled',
+  'dutyAlertTime',
   'cutoffAlertEnabled',
   'sendTableImageOnClose',
 ];
@@ -418,30 +441,46 @@ export async function sendTelegramDutyNotification(
     return { sentCount: 0, errors: ['No active Telegram Group IDs configured.'] };
   }
 
-  const website = settings.websiteUrl || DEFAULT_WEBSITE_URL;
-  const tasksList = (duty.tasks && duty.tasks.length > 0
+  const website = (settings.websiteUrl || DEFAULT_WEBSITE_URL).replace(/\/+$/, '');
+  const tasks = duty.tasks && duty.tasks.length > 0
     ? duty.tasks
-    : ['Cash / Payment Collection', 'Snack & Refreshment Purchase', 'Timely Team Delivery']
-  )
-    .map((t) => `• ${escapeHtml(t)}`)
-    .join('\n');
+    : ['Collect catering payments from members', 'Purchase fresh refreshments', 'Deliver and distribute on time'];
+  const tasksList = tasks.map((t, i) => `   ${i + 1}. ${escapeHtml(t)}`).join('\n');
+  const autoAssigned = /roster/i.test(duty.assignedByName || '');
+  const prettyDay = (() => {
+    const d = new Date(`${duty.date}T00:00:00Z`);
+    return Number.isNaN(d.getTime())
+      ? duty.date
+      : d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  })();
+  const assignment = autoAssigned
+    ? 'Automatically assigned by the duty roster (fair rotation)'
+    : `Assigned by ${escapeHtml(duty.assignedByName || 'Administrator')}`;
 
   const text = [
-    `${isTest ? '🧪 <b>[TEST ALERT]</b>\n' : ''}📋 <b>DAILY CATERING RESPONSIBILITY ASSIGNED</b>`,
-    `📅 <b>Date:</b> <code>${escapeHtml(duty.date)}</code>`,
+    isTest ? '🧪 <b>[TEST MESSAGE]</b>\n' : null,
+    `🍽️ <b>TODAY'S CATERING DUTY</b>`,
+    `<i>${escapeHtml(prettyDay)}</i>`,
     ``,
-    `👤 <b>Responsible Member:</b> <b>${escapeHtml(duty.assignedUserName)}</b>`,
-    duty.assignedUserEmail ? `📧 <b>Email:</b> <code>${escapeHtml(duty.assignedUserEmail)}</code>` : '',
-    `🛡️ <b>Assigned By:</b> ${escapeHtml(duty.assignedByName || 'Administrator')}`,
+    `${(() => { const h = getBangladeshTimeInfo().hours; return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Hello'; })()}, team! 👋`,
+    `Today's catering duty is with:`,
     ``,
-    `✅ <b>Assigned Duties for ${escapeHtml(duty.date)}:</b>`,
+    `👤 <b>${escapeHtml(duty.assignedUserName)}</b>`,
+    duty.assignedUserPhone ? `📞 <code>${escapeHtml(duty.assignedUserPhone)}</code>` : null,
+    `🗂️ ${assignment}`,
+    ``,
+    `<b>Responsibilities for today</b>`,
     tasksList,
-    duty.instructions ? `\n📝 <i>Note: ${escapeHtml(duty.instructions)}</i>` : '',
+    duty.instructions ? `\n📝 <b>Note:</b> <i>${escapeHtml(duty.instructions)}</i>` : null,
     ``,
-    `🔗 <a href="${escapeHtml(website)}">Open Catering Portal</a>`,
+    `${escapeHtml(duty.assignedUserName)}, thank you for taking care of the team today. 🙏`,
+    `Everyone else — please keep your payment ready and place your order before the cutoff.`,
+    ``,
+    `🔗 <a href="${escapeHtml(website)}/roster">View duty roster</a>  •  <a href="${escapeHtml(website)}">Open portal</a>`,
   ]
-    .filter(Boolean)
-    .join('\n');
+    .filter((line): line is string => line !== null)
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n');
 
   let sentCount = 0;
   const errors: string[] = [];
@@ -591,8 +630,10 @@ export async function sendOrderClosedAndTableReport(
 export async function notifyDutyIfDue(duty: DailyDutyAssignment | null | undefined): Promise<boolean> {
   try {
     if (!duty || !duty.date || !duty.assignedUserEmail) return false;
-    const { todayStr } = getBangladeshTimeInfo();
+    const { todayStr, totalMinutes } = getBangladeshTimeInfo();
     if (duty.date !== todayStr) return false;
+    // Announced at the configured duty time (default 8:30 AM); earlier assignments wait for the scheduler
+    if (totalMinutes < (await getDutyAlertMinutes())) return false;
 
     await connectToDatabase();
     if (!DutyAssignment) return false;
