@@ -2,7 +2,7 @@ import { connectToDatabase } from './mongodb';
 import DutyAssignment from './models/DutyAssignment';
 import PushSubscription from './models/PushSubscription';
 import { sendPush } from './pushService';
-import { getBangladeshTimeInfo, getDutyAlertMinutes } from './telegramService';
+import { getBangladeshTimeInfo, getDutyAlertMinutes, getDutyCompleteReminderMinutes } from './telegramService';
 import type { DailyDutyAssignment } from './types';
 
 type DutyLike = Pick<DailyDutyAssignment, 'date' | 'assignedUserEmail' | 'assignedUserName'> &
@@ -140,6 +140,56 @@ export async function pushTodayDutyIfDue(): Promise<string | null> {
     return null;
   } catch (e) {
     console.warn('pushTodayDutyIfDue error:', e);
+    return null;
+  }
+}
+
+/**
+ * Scheduler step: at the "mark completed" reminder time (default 10:00 AM Bangladesh time) today's duty member
+ * gets a push asking them to press "Completed" on the roster. Once per (date + member), only while the duty is
+ * not completed yet; claimed atomically and released when nothing could be delivered so a later run retries.
+ */
+export async function pushCompleteReminderIfDue(): Promise<string | null> {
+  try {
+    const { todayStr, totalMinutes } = getBangladeshTimeInfo();
+    if (totalMinutes < (await getDutyCompleteReminderMinutes())) return null;
+    const conn = await connectToDatabase();
+    if (!conn || !DutyAssignment) return null;
+
+    const duty: any = await DutyAssignment.findOne({ date: todayStr }).lean();
+    if (!duty?.assignedUserEmail || duty.status === 'completed') return null;
+    const key = dutyKey(duty);
+    if (duty.completeReminderFor === key) return null;
+    const devices = PushSubscription ? await PushSubscription.countDocuments({ email: String(duty.assignedUserEmail).toLowerCase() }) : 0;
+    if (!devices) return null;
+
+    const claimed = await DutyAssignment.findOneAndUpdate(
+      { date: todayStr, status: { $ne: 'completed' }, completeReminderFor: { $ne: key } },
+      { $set: { completeReminderFor: key } },
+      { new: true }
+    );
+    if (!claimed) return null;
+
+    const delivered = await sendPush(
+      { emails: [duty.assignedUserEmail] },
+      {
+        title: '✅ Please mark your duty completed',
+        body: [
+          `আজকের (${prettyDate(todayStr)}) ক্যাটারিং ডিউটি শেষ হলে রোস্টারে "সম্পন্ন" চাপুন।`,
+          'Open the roster and press "Completed" once the duty is done — otherwise you stay first in line.',
+        ].join('\n'),
+        url: '/roster',
+        tag: `sc-duty-complete-${todayStr}`,
+        priority: 'high',
+      }
+    );
+    if (delivered === 0) {
+      await DutyAssignment.updateOne({ date: todayStr, completeReminderFor: key }, { $set: { completeReminderFor: '' } });
+      return 'complete_reminder_failed_will_retry';
+    }
+    return `sent_complete_reminder_${todayStr}`;
+  } catch (e) {
+    console.warn('pushCompleteReminderIfDue error:', e);
     return null;
   }
 }

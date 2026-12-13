@@ -2,7 +2,14 @@ import { connectToDatabase, DatabaseUnavailableError } from './mongodb';
 import RosterPlan from './models/RosterPlan';
 import RosterAvailability from './models/RosterAvailability';
 import Setting from './models/Setting';
-import { getAllUsers, getAllDailyDuties, getDailyDutyForDate, assignDailyDuty, claimDailyDutyIfOpen } from './dataStore';
+import {
+  getAllUsers,
+  getAllDailyDuties,
+  getDailyDutyForDate,
+  assignDailyDuty,
+  claimDailyDutyIfOpen,
+  updateDailyDutyStatus,
+} from './dataStore';
 import { getBangladeshTimeInfo, notifyDutyIfDue, getDutyAlertMinutes } from './telegramService';
 import { pushDutyAssigned, pushDutyMovedAway } from './dutyPush';
 import { sendPush } from './pushService';
@@ -16,6 +23,8 @@ import {
   unavailableReason,
   addDays,
   isIsoDate,
+  isDutyDone,
+  STRICT_ROTATION_START,
   WEEKDAY_NAMES,
   RosterAvailabilityEntry,
   UnavailableReason,
@@ -81,7 +90,8 @@ export interface RosterState {
   result: RosterResult;
   config: RosterConfig;
   members: RosterMember[];
-  history: DailyDutyAssignment[];
+  history: DailyDutyAssignment[]; // completed duties, newest first
+  unfinished: DailyDutyAssignment[]; // past duties never marked completed (those members are owed a turn)
   availability: RosterAvailabilityEntry[];
   duties: DailyDutyAssignment[];
 }
@@ -120,12 +130,17 @@ export async function loadRosterState(): Promise<RosterState> {
     availability,
   });
 
+  // Only completed duties are history; past duties never completed are listed separately
   const history = duties
-    .filter((d) => d.date < todayStr)
+    .filter((d) => d.date <= todayStr && isDutyDone(d))
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 30);
+  const unfinished = duties
+    .filter((d) => d.date < todayStr && d.date >= STRICT_ROTATION_START && !isDutyDone(d))
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, 30);
 
-  return { result, config, members, history, availability, duties };
+  return { result, config, members, history, unfinished, availability, duties };
 }
 
 function assertActionableDate(state: RosterState, date: string) {
@@ -386,6 +401,49 @@ export async function removeLeave(requester: Requester, email: string, leaveId: 
   return { member };
 }
 
+/**
+ * Mark a duty completed (assigned member, admin or super admin) or undo it (admin / super admin only),
+ * only for today or a past date. A completed duty sends that member to the back of the line and adds it to the history; a duty
+ * left uncompleted keeps them at the front, so they take the next working day they are available.
+ */
+export async function setDutyCompleted(requester: Requester, date: string, isAdmin: boolean, done: boolean) {
+  const conn = await connectToDatabase();
+  if (!conn) throw new DatabaseUnavailableError();
+  const { todayStr } = getBangladeshTimeInfo();
+  if (date > todayStr) throw new RosterError('A duty can only be marked completed on or after its date.');
+  const duty = await getDailyDutyForDate(date);
+  if (!duty) throw new RosterError('No duty is assigned on this date.', 404);
+  if (!isAdmin && norm(duty.assignedUserEmail) !== requester.email) {
+    throw new RosterError('Only the assigned member or an admin can change this duty.', 403);
+  }
+  // Undoing a completion (e.g. a false "completed") is for admins / super admins only
+  if (!done && !isAdmin) throw new RosterError('Only an admin can undo a completed duty.', 403);
+  if ((duty.status === 'completed') === done) return duty;
+  const updated = await updateDailyDutyStatus(date, done ? 'completed' : 'in_progress');
+  if (!updated) throw new RosterError('Could not update this duty. Please try again.', 500);
+  if (done) {
+    runAfterResponse(() =>
+      createNotification({
+        type: 'duty',
+        title: 'Catering duty completed',
+        message: `${duty.assignedUserName} completed catering duty for ${date}`,
+        actorName: duty.assignedUserName,
+        actorEmail: duty.assignedUserEmail,
+        actorAvatar: duty.assignedUserAvatar || '',
+        link: '/roster',
+      })
+    );
+  }
+  return updated;
+}
+
+/** Orders switched off by an admin (holiday / no catering today). */
+async function ordersOffToday(): Promise<boolean> {
+  if (!Setting) return false;
+  const doc: any = await Setting.findOne({ key: 'order_control' }).lean().catch(() => null);
+  return doc?.value?.ordersEnabled === false;
+}
+
 export const ROSTER_AUTO_ASSIGNER = 'Duty Roster (auto-assigned)';
 
 /**
@@ -404,6 +462,8 @@ export async function autoAssignTodayFromRoster(): Promise<string | null> {
     // Cheap exit on every later run of the day
     const existing = await getDailyDutyForDate(todayStr).catch(() => null);
     if (existing) return null;
+    // Holiday (orders switched off): nobody is assigned, so nobody loses their place in the line
+    if (await ordersOffToday()) return 'roster_skipped_orders_off';
 
     const state = await loadRosterState();
     const today = state.result.days.find((d) => d.date === todayStr);

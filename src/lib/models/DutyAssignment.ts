@@ -15,6 +15,7 @@ export interface IDutyAssignment extends Document {
   acknowledged: boolean;
   telegramNotifiedFor?: string;
   pushNotifiedFor?: string;
+  completeReminderFor?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -46,6 +47,7 @@ const DutyAssignmentSchema = new Schema<IDutyAssignment>(
     acknowledged: { type: Boolean, default: false },
     telegramNotifiedFor: { type: String, default: '' }, // "date|email" once the Telegram duty alert was delivered
     pushNotifiedFor: { type: String, default: '' }, // "date|email" once the browser push "duty today" alert was delivered
+    completeReminderFor: { type: String, default: '' }, // "date|email" once the "mark it completed" reminder was delivered
   },
   {
     timestamps: true,

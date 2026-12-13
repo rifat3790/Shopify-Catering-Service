@@ -3,7 +3,9 @@
 // How a suggestion is chosen for an open working day:
 //   1. The queue is ordered by each member's most recent duty: whoever served longest ago is next
 //      (never served = front). Past duty COUNTS do not matter — only the order of turns.
-//   2. Whoever does a duty moves to the back of the line.
+//   2. A duty only counts once it is marked COMPLETED: then that member moves to the back of the line.
+//      A past duty that was never completed (holiday, busy...) makes that member "owed": they go to the
+//      FRONT of the line and take the next working day they are available.
 //   3. Members who declined that date, or whose weekly off-day / leave falls on it, are skipped for that
 //      date only; they keep their place and take the next date they are available.
 //   4. A member pinned by an admin for that date wins outright (it still has to be accepted) — unless they
@@ -89,7 +91,8 @@ export interface RosterDay {
 export interface RosterQueueEntry {
   email: string;
   serial: number; // 1 = next in line
-  dutyCount: number; // real duties on record (past + already assigned)
+  dutyCount: number; // completed duties on record
+  missedDate: string | null; // oldest past duty not completed -> this member is at the front of the line
   lastDutyDate: string | null; // most recent duty on or before today
   nextDate: string | null;
   nextKind: 'assigned' | 'suggested' | null;
@@ -156,14 +159,25 @@ export function unavailableReason(
  */
 export const STRICT_ROTATION_START = '2026-12-13';
 
+/**
+ * Whether a duty counts as done. From STRICT_ROTATION_START on a duty must be marked "completed";
+ * older duties (before completion tracking existed) all count as done.
+ */
+export const isDutyDone = (d: { date: string; status?: string }) =>
+  d.status === 'completed' || d.date < STRICT_ROTATION_START;
+
 interface Standing {
   realCount: number;
-  last: string; // queue key: most recent duty (or join date for newcomers); '' = never -> front
+  last: string; // queue key: most recent completed duty (or join date for newcomers); '' = never -> front
   joined: string;
+  missed: string; // oldest past duty not completed ('' = none) -> front of the line
 }
 
-// Strict queue order: whoever served longest ago goes first; ties by join date, then email.
+// Strict queue order: members owed a missed duty first (oldest miss first), then whoever served longest
+// ago; ties by join date, then email.
 const compareStanding = (a: [string, Standing], b: [string, Standing]) =>
+  (a[1].missed ? 0 : 1) - (b[1].missed ? 0 : 1) ||
+  a[1].missed.localeCompare(b[1].missed) ||
   a[1].last.localeCompare(b[1].last) ||
   a[1].joined.localeCompare(b[1].joined) ||
   a[0].localeCompare(b[0]);
@@ -190,17 +204,24 @@ export function buildRoster(input: {
   // --- queue position from the duty record (past duties and already-confirmed future dates) ---
   const standing = new Map<string, Standing>();
   for (const m of rotation) {
-    standing.set(norm(m.email), { realCount: 0, last: '', joined: (m.joinedAt || '').slice(0, 10) });
+    standing.set(norm(m.email), { realCount: 0, last: '', joined: (m.joinedAt || '').slice(0, 10), missed: '' });
   }
   // Members already confirmed for a future date: their turn is taken, so they are not suggested earlier
   const reservedUntil = new Map<string, string>();
-  for (const d of dutyByDate.values()) {
+  const sorted = [...dutyByDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+  for (const d of sorted) {
     const e = norm(d.assignedUserEmail);
     const s = standing.get(e);
     if (!s) continue;
-    s.realCount++;
-    if (d.date > s.last) s.last = d.date;
     if (d.date > today && d.date > (reservedUntil.get(e) || '')) reservedUntil.set(e, d.date);
+    if (d.date >= today) continue; // today / future: not finished yet, handled in the walk below
+    if (isDutyDone(d)) {
+      s.realCount++;
+      if (d.date > s.last) s.last = d.date;
+      s.missed = ''; // a later completed duty settles any earlier miss
+    } else if (!s.missed) {
+      s.missed = d.date; // not completed -> owed, back to the front
+    }
   }
   // Newcomers (joined after the strict rotation began) go to the back of the line
   for (const s of standing.values()) {
@@ -209,8 +230,15 @@ export function buildRoster(input: {
   const lastDutyOnOrBefore = new Map<string, string>();
   for (const d of dutyByDate.values()) {
     const e = norm(d.assignedUserEmail);
-    if (d.date <= today && d.date > (lastDutyOnOrBefore.get(e) || '')) lastDutyOnOrBefore.set(e, d.date);
+    if (d.date <= today && isDutyDone(d) && d.date > (lastDutyOnOrBefore.get(e) || '')) lastDutyOnOrBefore.set(e, d.date);
   }
+  // Today's completed duty counts in the totals shown
+  const todayDuty = dutyByDate.get(today);
+  if (todayDuty && isDutyDone(todayDuty)) {
+    const s = standing.get(norm(todayDuty.assignedUserEmail));
+    if (s) s.realCount++;
+  }
+  const missedAtStart = new Map([...standing.entries()].map(([e, s]) => [e, s.missed || null]));
 
   // --- walk forward from today: exactly ONE round, so every member appears once ---
   // A member whose weekly off-day / leave falls on a date is skipped for that date only; they keep their
@@ -244,6 +272,12 @@ export function buildRoster(input: {
       days.push({ date, weekday: weekdayOf(date), kind: 'assigned', duty, declinedEmails: declined, unavailable, conflict });
       const e = norm(duty.assignedUserEmail);
       appeared.add(e);
+      // Projection assumes a confirmed duty gets done: that member moves to the back of the line
+      const s = standing.get(e);
+      if (s) {
+        s.last = date;
+        s.missed = '';
+      }
       continue;
     }
 
@@ -268,7 +302,10 @@ export function buildRoster(input: {
 
     if (pick) {
       const s = standing.get(pick.email);
-      if (s) s.last = date; // served -> back of the line
+      if (s) {
+        s.last = date; // served -> back of the line
+        s.missed = '';
+      }
       appeared.add(pick.email);
       days.push({ date, weekday: weekdayOf(date), kind: 'suggested', suggestion: pick, declinedEmails: declined, unavailable, pinIgnored });
     } else {
@@ -291,6 +328,7 @@ export function buildRoster(input: {
     email,
     serial: idx + 1,
     dutyCount: s.realCount,
+    missedDate: missedAtStart.get(email) || null,
     lastDutyDate: lastDutyOnOrBefore.get(email) || null,
     nextDate: nextTurn.get(email)?.date || null,
     nextKind: nextTurn.get(email)?.kind || null,

@@ -14,6 +14,7 @@ import {
   setOffDays,
   addLeave,
   removeLeave,
+  setDutyCompleted,
   RosterError,
 } from '@/lib/rosterService';
 
@@ -42,7 +43,7 @@ export async function GET(request: Request) {
   if (auth instanceof NextResponse) return auth;
 
   try {
-    const { result, config, members, history, availability } = await loadRosterState();
+    const { result, config, members, history, unfinished, availability } = await loadRosterState();
     const availByEmail = new Map(availability.map((a) => [a.email, a]));
     const isAdmin = isAdminRole(auth);
     return NextResponse.json(
@@ -86,6 +87,13 @@ export async function GET(request: Request) {
             assignedUserAvatar: h.assignedUserAvatar,
             status: h.status,
           })),
+          // Past duties never marked completed: those members are back at the front of the line
+          unfinished: unfinished.map((h) => ({
+            date: h.date,
+            assignedUserName: h.assignedUserName,
+            assignedUserEmail: h.assignedUserEmail,
+            assignedUserAvatar: h.assignedUserAvatar,
+          })),
         },
       },
       { headers: NO_STORE }
@@ -97,6 +105,8 @@ export async function GET(request: Request) {
 
 // POST: { action, date?, email?, config? }
 //   member: accept | decline           (only for a date where they are the current suggestion)
+//           complete                   (their own duty, today or earlier; admins: anyone's)
+//   admin:  uncomplete                 (undo a false "completed")
 //   admin:  suggest | assign (force to override availability) | reset | config
 //           offdays { email, offDays } | leave_add { email, from, to, reason } | leave_remove { email, leaveId }
 export async function POST(request: Request) {
@@ -145,6 +155,15 @@ export async function POST(request: Request) {
       case 'assign': {
         const duty = await assignDirect(auth, date, email, body?.force === true);
         message = `Duty for ${duty.date} assigned to ${duty.assignedUserName}`;
+        break;
+      }
+      case 'complete':
+      case 'uncomplete': {
+        const duty = await setDutyCompleted(auth, date, isAdminRole(auth), action === 'complete');
+        message =
+          action === 'complete'
+            ? `Duty for ${duty.date} marked completed`
+            : `Duty for ${duty.date} marked not completed — ${duty.assignedUserName} goes again on the next available day`;
         break;
       }
       case 'reset':

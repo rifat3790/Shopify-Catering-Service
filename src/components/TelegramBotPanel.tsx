@@ -62,6 +62,7 @@ export default function TelegramBotPanel() {
   const [morningAlertTime, setMorningAlertTime] = useState('08:20');
   const [dutyAlertEnabled, setDutyAlertEnabled] = useState(true);
   const [dutyAlertTime, setDutyAlertTime] = useState('08:30');
+  const [dutyCompleteReminderTime, setDutyCompleteReminderTime] = useState('10:00');
   const [cutoffAlertEnabled, setCutoffAlertEnabled] = useState(true);
   const [sendTableImageOnClose, setSendTableImageOnClose] = useState(true);
   const [logs, setLogs] = useState<LogItem[]>([]);
@@ -91,6 +92,7 @@ export default function TelegramBotPanel() {
         setMorningAlertTime(d.morningAlertTime || '08:20');
         setDutyAlertEnabled(d.dutyAlertEnabled !== false);
         setDutyAlertTime(d.dutyAlertTime || '08:30');
+        setDutyCompleteReminderTime(d.dutyCompleteReminderTime || '10:00');
         setCutoffAlertEnabled(d.cutoffAlertEnabled !== false);
         setSendTableImageOnClose(d.sendTableImageOnClose !== false);
         setLogs(Array.isArray(d.logs) ? d.logs : []);
@@ -136,6 +138,7 @@ export default function TelegramBotPanel() {
           morningAlertTime,
           dutyAlertEnabled,
           dutyAlertTime,
+          dutyCompleteReminderTime,
           cutoffAlertEnabled,
           sendTableImageOnClose,
         },
@@ -248,6 +251,7 @@ export default function TelegramBotPanel() {
             morningAlertTime,
             dutyAlertEnabled,
             dutyAlertTime,
+            dutyCompleteReminderTime,
             cutoffAlertEnabled,
             sendTableImageOnClose,
           },
@@ -535,6 +539,12 @@ export default function TelegramBotPanel() {
               <div className="flex flex-wrap items-center gap-2.5">
                 <span className="text-[11px] text-slate-400 font-mono">Announcement Time (BDT):</span>
                 <LuxuryTimePicker value={dutyAlertTime} onChange={setDutyAlertTime} />
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="text-[11px] text-slate-400 font-mono" title="Push to today's duty member to press Completed (sent once, only if not completed yet)">
+                  &quot;Mark completed&quot; reminder (BDT):
+                </span>
+                <LuxuryTimePicker value={dutyCompleteReminderTime} onChange={setDutyCompleteReminderTime} />
               </div>
             </div>
 

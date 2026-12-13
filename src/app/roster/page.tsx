@@ -13,6 +13,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
 import { useLiveRefresh } from '@/lib/liveSync';
 import { getClientCache, setClientCache, clearClientCache } from '@/lib/clientCache';
+import { STRICT_ROTATION_START } from '@/lib/rosterEngine';
 import {
   CalendarClock,
   CheckCircle2,
@@ -74,6 +75,7 @@ interface QueueView {
   lastDutyDate: string | null;
   nextDate: string | null;
   nextKind: 'assigned' | 'suggested' | null;
+  missedDate?: string | null; // past duty not completed -> front of the line
 }
 
 interface RosterData {
@@ -85,6 +87,7 @@ interface RosterData {
   days: RosterDayView[];
   queue: QueueView[];
   history: { date: string; assignedUserName: string; assignedUserEmail: string; assignedUserAvatar?: string; status?: string }[];
+  unfinished: { date: string; assignedUserName: string; assignedUserEmail: string; assignedUserAvatar?: string }[];
 }
 
 const WEEKDAYS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -122,6 +125,7 @@ function normalizeRoster(raw: any): RosterData | null {
       .map((d) => ({ ...d, declinedEmails: arr<string>(d.declinedEmails), unavailable: arr<any>(d.unavailable) })),
     queue: arr<any>(raw.queue).filter((q) => q && q.email),
     history: arr<any>(raw.history).filter((h) => h && h.date),
+    unfinished: arr<any>(raw.unfinished).filter((h) => h && h.date),
   };
 }
 
@@ -448,7 +452,11 @@ function RosterPageContent() {
                                 <p className="font-bold text-sm truncate">
                                   {name} {isMine && <span className="text-[10px] text-emerald-600 dark:text-emerald-400">({bn ? 'আপনি' : 'you'})</span>}
                                 </p>
-                                {d.kind === 'assigned' ? (
+                                {d.kind === 'assigned' && d.duty?.status === 'completed' ? (
+                                  <p className="text-[11px] text-sky-600 dark:text-sky-400 font-bold flex items-center gap-1">
+                                    <CheckCircle2 className="w-3 h-3" /> {bn ? 'সম্পন্ন' : 'Completed'}
+                                  </p>
+                                ) : d.kind === 'assigned' ? (
                                   <p className="text-[11px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
                                     <UserCheck className="w-3 h-3" /> {bn ? 'কনফার্মড' : 'Confirmed'}
                                     {d.duty?.assignedByName && <span className="text-slate-500 truncate">· {d.duty.assignedByName}</span>}
@@ -482,6 +490,29 @@ function RosterPageContent() {
                           )}
 
                           <div className="flex items-center gap-1.5 shrink-0">
+                            {d.kind === 'assigned' && d.date <= data.today && (isMine || data.canManage) && (
+                              d.duty?.status === 'completed' ? (
+                                data.canManage && (
+                                <button
+                                  disabled={!!busy}
+                                  onClick={() => act('uncomplete', d.date)}
+                                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] font-bold disabled:opacity-50"
+                                  title={bn ? 'সম্পন্ন হয়নি হিসেবে ফেরত' : 'Mark as not completed'}
+                                >
+                                  {bn ? 'আনডু' : 'Undo'}
+                                </button>
+                                )
+                              ) : (
+                                <button
+                                  disabled={!!busy}
+                                  onClick={() => act('complete', d.date)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold flex items-center gap-1 disabled:opacity-50"
+                                  title={bn ? 'ডিউটি শেষ হলে চাপুন' : 'Press when the duty is done'}
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" /> {bn ? 'সম্পন্ন' : 'Completed'}
+                                </button>
+                              )
+                            )}
                             {isMine && d.kind === 'suggested' && (
                               <>
                                 <button disabled={!!busy} onClick={() => act('accept', d.date)} className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold disabled:opacity-50">
@@ -590,6 +621,13 @@ function RosterPageContent() {
                               {bn ? 'ডিউটি' : 'Duties'}: {q.dutyCount}
                               {q.lastDutyDate && ` · ${bn ? 'শেষ' : 'last'} ${prettyDate(q.lastDutyDate)}`}
                             </p>
+                            {q.missedDate && (
+                              <p className="text-[10px] mt-0.5">
+                                <span className="px-1.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                                  {bn ? `${prettyDate(q.missedDate)} সম্পন্ন হয়নি — আবার পাবে` : `${prettyDate(q.missedDate)} not completed — goes again`}
+                                </span>
+                              </p>
+                            )}
                             {m && (m.offDays.length > 0 || m.leaves.length > 0) && (
                               <p className="text-[10px] flex flex-wrap gap-1 mt-0.5">
                                 {m.offDays.length > 0 && (
@@ -621,11 +659,45 @@ function RosterPageContent() {
                   </ol>
                 </section>
 
+                {/* Past duties never marked completed */}
+                {data.unfinished.length > 0 && (
+                  <section className="rounded-2xl bg-white dark:bg-slate-900/80 border border-amber-500/40 overflow-hidden">
+                    <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800">
+                      <div className="flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 text-amber-500" />
+                        <h2 className="font-bold text-sm">{bn ? 'সম্পন্ন হয়নি' : 'Not completed'}</h2>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        {bn
+                          ? 'এই ডিউটিগুলো সম্পন্ন চিহ্নিত হয়নি, তাই তারা লাইনের সামনে আছে এবং পরের উপলব্ধ দিনে আবার পাবে। আসলে করে থাকলে "সম্পন্ন" চাপুন।'
+                          : 'These duties were never marked completed, so the member is back at the front of the line. If it was actually done, press "Completed".'}
+                      </p>
+                    </div>
+                    <ul className="divide-y divide-slate-200/80 dark:divide-slate-800 max-h-60 overflow-y-auto">
+                      {data.unfinished.map((h) => (
+                        <li key={h.date} className="px-4 py-2 flex items-center gap-2 text-xs">
+                          <span className="font-mono text-slate-500">{h.date}</span>
+                          <span className="font-semibold truncate flex-1 text-right">{h.assignedUserName}</span>
+                          {(data.canManage || h.assignedUserEmail?.toLowerCase() === me) && (
+                            <button
+                              disabled={!!busy}
+                              onClick={() => act('complete', h.date)}
+                              className="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[10px] font-bold disabled:opacity-50"
+                            >
+                              {bn ? 'সম্পন্ন' : 'Completed'}
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+
                 {/* History */}
                 <section className="rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
                   <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2">
                     <History className="w-4 h-4 text-sky-500" />
-                    <h2 className="font-bold text-sm">{bn ? 'আগের ডিউটি' : 'Recent duty history'}</h2>
+                    <h2 className="font-bold text-sm">{bn ? 'সম্পন্ন ডিউটি' : 'Completed duty history'}</h2>
                     <button
                       type="button"
                       onClick={() => setExportOpen((v) => !v)}
@@ -692,9 +764,19 @@ function RosterPageContent() {
                   )}
                   <ul className="divide-y divide-slate-200/80 dark:divide-slate-800 max-h-80 overflow-y-auto">
                     {data.history.map((h) => (
-                      <li key={h.date} className="px-4 py-2 flex items-center justify-between text-xs">
+                      <li key={h.date} className="px-4 py-2 flex items-center gap-2 text-xs">
                         <span className="font-mono text-slate-500">{h.date}</span>
-                        <span className="font-semibold truncate ml-2">{h.assignedUserName}</span>
+                        <span className="font-semibold truncate flex-1 text-right">{h.assignedUserName}</span>
+                        {data.canManage && h.date >= STRICT_ROTATION_START && h.status === 'completed' && (
+                          <button
+                            disabled={!!busy}
+                            onClick={() => act('uncomplete', h.date)}
+                            className="px-2 py-0.5 rounded-md border border-slate-300 dark:border-slate-700 text-[10px] font-bold text-slate-500 hover:text-rose-500 disabled:opacity-50"
+                            title={bn ? 'ভুল/ফেক হলে "সম্পন্ন হয়নি" করুন' : 'Wrong / fake? Mark as not completed'}
+                          >
+                            {bn ? 'আনডু' : 'Undo'}
+                          </button>
+                        )}
                       </li>
                     ))}
                     {data.history.length === 0 && <li className="px-4 py-6 text-center text-xs text-slate-500">{bn ? 'কোনো রেকর্ড নেই' : 'No history yet'}</li>}
@@ -703,8 +785,8 @@ function RosterPageContent() {
 
                 <p className="text-[11px] text-slate-500 leading-relaxed px-1">
                   {bn
-                    ? 'অ্যালগরিদম: সিরিয়াল অনুযায়ী একে একে — যার শেষ ডিউটি সবচেয়ে আগে সে আগে পাবে। ডিউটি শেষ হলে সে লাইনের একদম পেছনে চলে যায়। কারো অফ-ডে বা ছুটির দিনে তাকে সাজেস্ট করা হয় না — সে তার জায়গা ধরে রাখে এবং পরের উপলব্ধ দিনে পায়। নতুন মেম্বার স্বয়ংক্রিয়ভাবে লাইনের পেছনে যুক্ত হবেন। এক রাউন্ডে প্রত্যেকে একবারই দেখাবে।'
-                    : 'Algorithm: strict serial rotation — whoever served longest ago is next, and after a duty that member moves to the back of the line. A member is never suggested on their weekly off-day or while on leave — they keep their place and take their next available day. New members join the back of the line automatically. One round is shown, so each member appears once.'}
+                    ? 'অ্যালগরিদম: সিরিয়াল অনুযায়ী একে একে — যার শেষ ডিউটি সবচেয়ে আগে সে আগে পাবে। ডিউটি “সম্পন্ন” চিহ্নিত হলে তবেই সে লাইনের একদম পেছনে যায় এবং হিস্টরিতে যোগ হয়। সম্পন্ন না হলে (ছুটি / ব্যস্ত) সে লাইনের সামনে থাকে এবং পরের উপলব্ধ দিনে আবার পায়। অর্ডার বন্ধ থাকলে (ছুটির দিন) কাউকে অটো-অ্যাসাইন করা হয় না। কারো অফ-ডে বা ছুটির দিনে তাকে সাজেস্ট করা হয় না — সে তার জায়গা ধরে রাখে এবং পরের উপলব্ধ দিনে পায়। নতুন মেম্বার স্বয়ংক্রিয়ভাবে লাইনের পেছনে যুক্ত হবেন। এক রাউন্ডে প্রত্যেকে একবারই দেখাবে।'
+                    : 'Algorithm: strict serial rotation — whoever served longest ago is next, and only when a duty is marked Completed does that member move to the back of the line (and into the history). A duty not completed (holiday / busy) keeps them at the front, so they go again on their next available day. When orders are switched off (holiday) nobody is auto-assigned. A member is never suggested on their weekly off-day or while on leave — they keep their place and take their next available day. New members join the back of the line automatically. One round is shown, so each member appears once.'}
                 </p>
               </div>
             </div>

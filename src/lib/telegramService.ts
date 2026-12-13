@@ -44,6 +44,7 @@ export interface TelegramSettingsData {
   morningAlertTime: string; // HH:mm in BDT, default '08:20'
   dutyAlertEnabled: boolean;
   dutyAlertTime: string; // HH:mm in BDT, default '08:30' — today's duty is auto-confirmed and announced at this time
+  dutyCompleteReminderTime: string; // HH:mm in BDT, default '10:00' — today's member is reminded to mark the duty completed
   cutoffAlertEnabled: boolean;
   sendTableImageOnClose: boolean;
   lastMorningAlertDate?: string; // 'YYYY-MM-DD'
@@ -66,6 +67,7 @@ export const DEFAULT_TELEGRAM_SETTINGS: TelegramSettingsData = {
   morningAlertTime: '08:20',
   dutyAlertEnabled: true,
   dutyAlertTime: '08:30',
+  dutyCompleteReminderTime: '10:00',
   cutoffAlertEnabled: true,
   sendTableImageOnClose: true,
   logs: [],
@@ -95,6 +97,11 @@ export function hhmmToMinutes(value: string | undefined, fallback: string): numb
 export async function getDutyAlertMinutes(): Promise<number> {
   const settings = await getTelegramSettings().catch(() => DEFAULT_TELEGRAM_SETTINGS);
   return hhmmToMinutes(settings.dutyAlertTime, DEFAULT_TELEGRAM_SETTINGS.dutyAlertTime);
+}
+
+export async function getDutyCompleteReminderMinutes(): Promise<number> {
+  const settings = await getTelegramSettings().catch(() => DEFAULT_TELEGRAM_SETTINGS);
+  return hhmmToMinutes(settings.dutyCompleteReminderTime, DEFAULT_TELEGRAM_SETTINGS.dutyCompleteReminderTime);
 }
 
 /** "08:30" -> "8:30 AM" */
@@ -153,6 +160,7 @@ const EDITABLE_TELEGRAM_FIELDS: (keyof TelegramSettingsData)[] = [
   'morningAlertTime',
   'dutyAlertEnabled',
   'dutyAlertTime',
+  'dutyCompleteReminderTime',
   'cutoffAlertEnabled',
   'sendTableImageOnClose',
 ];

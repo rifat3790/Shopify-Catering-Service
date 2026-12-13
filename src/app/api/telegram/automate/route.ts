@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { checkAndRunTelegramAutomations } from '@/lib/telegramService';
-import { pushTodayDutyIfDue } from '@/lib/dutyPush';
+import { pushTodayDutyIfDue, pushCompleteReminderIfDue } from '@/lib/dutyPush';
 import { autoAssignTodayFromRoster } from '@/lib/rosterService';
 import { markChanged } from '@/lib/liveSyncServer';
 
@@ -20,11 +20,13 @@ async function runAutomationsOnce() {
       const rosterResult = await autoAssignTodayFromRoster();
       if (rosterResult?.startsWith('roster_auto_assigned')) await markChanged('duty').catch(() => {});
       const pushResult = await pushTodayDutyIfDue();
+      const completeReminder = await pushCompleteReminderIfDue();
       const result = await checkAndRunTelegramAutomations();
       const payload = {
         success: true,
         ...result,
         push: pushResult,
+        completeReminder,
         roster: rosterResult,
         timestamp: new Date().toISOString(),
       };
