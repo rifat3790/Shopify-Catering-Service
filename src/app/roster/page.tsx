@@ -12,7 +12,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
 import { useLiveRefresh } from '@/lib/liveSync';
-import { getClientCache, setClientCache } from '@/lib/clientCache';
+import { getClientCache, setClientCache, clearClientCache } from '@/lib/clientCache';
 import {
   CalendarClock,
   CheckCircle2,
@@ -96,14 +96,41 @@ function prettyDate(date: string) {
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
 
+const CACHE_KEY = 'roster_data_v2';
+const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+
+/** Fills every field the page reads, so an older cached copy or a partial response can never crash the render. */
+function normalizeRoster(raw: any): RosterData | null {
+  if (!raw || typeof raw !== 'object' || typeof raw.today !== 'string') return null;
+  const cfg = raw.config || {};
+  return {
+    today: raw.today,
+    me: String(raw.me || '').toLowerCase(),
+    canManage: !!raw.canManage,
+    config: {
+      workingDays: arr<number>(cfg.workingDays),
+      horizonDays: Number(cfg.horizonDays) || 14,
+      excludedEmails: arr<string>(cfg.excludedEmails),
+    },
+    members: arr<any>(raw.members)
+      .filter((m) => m && m.email)
+      .map((m) => ({ ...m, name: m.name || m.email, inRotation: m.inRotation !== false, offDays: arr<number>(m.offDays), leaves: arr<any>(m.leaves) })),
+    days: arr<any>(raw.days)
+      .filter((d) => d && d.date)
+      .map((d) => ({ ...d, declinedEmails: arr<string>(d.declinedEmails), unavailable: arr<any>(d.unavailable) })),
+    queue: arr<any>(raw.queue).filter((q) => q && q.email),
+    history: arr<any>(raw.history).filter((h) => h && h.date),
+  };
+}
+
 function RosterPageContent() {
   const { user } = useAuth();
   const { language } = useLanguage();
   const { toast } = useToast();
   const bn = language === 'bn';
 
-  const [data, setData] = useState<RosterData | null>(() => getClientCache<RosterData>('roster_data'));
-  const [loading, setLoading] = useState(() => !getClientCache<RosterData>('roster_data'));
+  const [data, setData] = useState<RosterData | null>(() => normalizeRoster(getClientCache<RosterData>(CACHE_KEY)));
+  const [loading, setLoading] = useState(() => !normalizeRoster(getClientCache<RosterData>(CACHE_KEY)));
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null); // `${action}:${date}`
   const [editing, setEditing] = useState<string | null>(null); // date being edited by admin
@@ -119,8 +146,10 @@ function RosterPageContent() {
       const res = await fetch(`/api/roster?t=${Date.now()}`, { cache: 'no-store' });
       const json = await res.json().catch(() => null);
       if (res.ok && json?.success) {
-        setData(json.data);
-        setClientCache('roster_data', json.data);
+        const next = normalizeRoster(json.data);
+        if (!next) throw new Error('Unexpected roster response');
+        setData(next);
+        setClientCache(CACHE_KEY, next);
         setLoadError(null);
       } else {
         setLoadError(json?.error || `Failed to load roster (${res.status})`);
@@ -133,6 +162,7 @@ function RosterPageContent() {
   };
 
   useEffect(() => {
+    clearClientCache('roster_data'); // drop the pre-v2 cache shape
     load();
   }, []);
   useLiveRefresh(['duty', 'users'], load);
@@ -666,10 +696,38 @@ function RosterPageContent() {
   );
 }
 
+class RosterErrorBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    console.error('Roster render error:', error);
+    clearClientCache(CACHE_KEY);
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 text-slate-100">
+        <div className="max-w-sm text-center space-y-3 p-6 rounded-2xl bg-slate-900 border border-amber-500/30">
+          <AlertTriangle className="w-8 h-8 text-amber-400 mx-auto" />
+          <p className="font-bold">Roster could not be displayed</p>
+          <p className="text-xs text-slate-400">The saved copy was cleared. Reload to fetch a fresh roster.</p>
+          <button onClick={() => window.location.reload()} className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold">
+            Reload
+          </button>
+        </div>
+      </div>
+    );
+  }
+}
+
 export default function RosterPage() {
   return (
     <AuthGuard>
-      <RosterPageContent />
+      <RosterErrorBoundary>
+        <RosterPageContent />
+      </RosterErrorBoundary>
     </AuthGuard>
   );
 }
