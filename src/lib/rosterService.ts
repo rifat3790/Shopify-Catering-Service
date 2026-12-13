@@ -1,5 +1,6 @@
 import { connectToDatabase, DatabaseUnavailableError } from './mongodb';
 import RosterPlan from './models/RosterPlan';
+import RosterAvailability from './models/RosterAvailability';
 import Setting from './models/Setting';
 import { getAllUsers, getAllDailyDuties, getDailyDutyForDate, assignDailyDuty, claimDailyDutyIfOpen } from './dataStore';
 import { getBangladeshTimeInfo, notifyDutyIfDue } from './telegramService';
@@ -10,7 +11,14 @@ import { runAfterResponse } from './runAfterResponse';
 import {
   buildRoster,
   sanitizeConfig,
+  sanitizeOffDays,
   suggestionFor,
+  unavailableReason,
+  addDays,
+  isIsoDate,
+  WEEKDAY_NAMES,
+  RosterAvailabilityEntry,
+  UnavailableReason,
   RosterConfig,
   RosterMember,
   RosterPlanEntry,
@@ -23,9 +31,31 @@ const CONFIG_KEY = 'roster_config';
 const norm = (s?: string | null) => String(s || '').toLowerCase().trim();
 
 export class RosterError extends Error {
-  constructor(message: string, public status = 400) {
+  constructor(message: string, public status = 400, public code?: string) {
     super(message);
   }
+}
+
+const MAX_LEAVE_DAYS = 120;
+const LEAVE_HISTORY_DAYS = 90; // ended leaves older than this are pruned on the next edit
+
+const reasonText = (r: UnavailableReason, date: string) =>
+  r === 'leave' ? `on leave on ${date}` : `off every ${WEEKDAY_NAMES[new Date(`${date}T00:00:00Z`).getUTCDay()]}`;
+
+async function loadAvailability(): Promise<RosterAvailabilityEntry[]> {
+  if (!RosterAvailability) return [];
+  const docs: any[] = await RosterAvailability.find({}).lean();
+  return docs.map((d) => ({
+    email: norm(d.email),
+    offDays: sanitizeOffDays(d.offDays),
+    leaves: (d.leaves || []).map((l: any) => ({
+      id: String(l.id),
+      from: l.from,
+      to: l.to,
+      reason: l.reason || '',
+      createdByName: l.createdByName || '',
+    })),
+  }));
 }
 
 function toMember(u: UserRecord): RosterMember {
@@ -52,6 +82,8 @@ export interface RosterState {
   config: RosterConfig;
   members: RosterMember[];
   history: DailyDutyAssignment[];
+  availability: RosterAvailabilityEntry[];
+  duties: DailyDutyAssignment[];
 }
 
 export async function loadRosterState(): Promise<RosterState> {
@@ -59,11 +91,12 @@ export async function loadRosterState(): Promise<RosterState> {
   if (!conn || !RosterPlan) throw new DatabaseUnavailableError();
   const { todayStr } = getBangladeshTimeInfo();
 
-  const [users, duties, plans, config] = await Promise.all([
+  const [users, duties, plans, config, availability] = await Promise.all([
     getAllUsers(),
     getAllDailyDuties(),
     RosterPlan.find({ date: { $gte: todayStr } }).lean(),
     getRosterConfig(),
+    loadAvailability(),
   ]);
 
   // Only approved members take part (pending / rejected sign-ups never appear in the rotation)
@@ -84,6 +117,7 @@ export async function loadRosterState(): Promise<RosterState> {
       })
     ),
     config,
+    availability,
   });
 
   const history = duties
@@ -91,7 +125,7 @@ export async function loadRosterState(): Promise<RosterState> {
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, 30);
 
-  return { result, config, members, history };
+  return { result, config, members, history, availability, duties };
 }
 
 function assertActionableDate(state: RosterState, date: string) {
@@ -105,6 +139,10 @@ function findMember(state: RosterState, email: string): RosterMember {
   const m = state.members.find((x) => x.email === norm(email));
   if (!m) throw new RosterError('Member not found or not approved.', 404);
   return m;
+}
+
+function availOf(state: RosterState, email: string) {
+  return state.availability.find((a) => a.email === norm(email));
 }
 
 function actorName(state: RosterState, requester: Requester) {
@@ -138,6 +176,8 @@ export async function acceptSuggestion(requester: Requester, date: string) {
   if (!sug) throw new RosterError('This date is already assigned.', 409);
   if (sug.email !== requester.email) throw new RosterError('You are not the suggested member for this date.', 403);
   const me = findMember(state, requester.email);
+  const myReason = unavailableReason(availOf(state, me.email), me.email, date);
+  if (myReason) throw new RosterError(`You are ${reasonText(myReason, date)}.`, 409, 'UNAVAILABLE');
 
   const duty = await claimDailyDutyIfOpen({
     date,
@@ -192,6 +232,10 @@ export async function pinSuggestion(requester: Requester, date: string, email: s
     if (day?.kind === 'assigned') throw new RosterError('This date is already assigned. Use "Assign" to change it.', 409);
   }
   const member = findMember(state, email);
+  const pinReason = unavailableReason(availOf(state, member.email), member.email, date);
+  if (pinReason) {
+    throw new RosterError(`${member.name} is ${reasonText(pinReason, date)} and can't be suggested.`, 409, 'UNAVAILABLE');
+  }
   const by = actorName(state, requester);
   await RosterPlan.updateOne(
     { date },
@@ -216,10 +260,14 @@ export async function pinSuggestion(requester: Requester, date: string, email: s
 }
 
 /** Admin assigns directly: confirmed immediately (auto-accepted), replacing any suggestion / assignment. */
-export async function assignDirect(requester: Requester, date: string, email: string) {
+export async function assignDirect(requester: Requester, date: string, email: string, force = false) {
   const state = await loadRosterState();
   assertActionableDate(state, date);
   const member = findMember(state, email);
+  const r = unavailableReason(availOf(state, member.email), member.email, date);
+  if (r && !force) {
+    throw new RosterError(`${member.name} is ${reasonText(r, date)}. Assign anyway?`, 409, 'UNAVAILABLE');
+  }
   const by = actorName(state, requester);
   const previous = await getDailyDutyForDate(date).catch(() => null);
 
@@ -251,4 +299,89 @@ export async function saveRosterConfig(raw: Partial<RosterConfig>): Promise<Rost
   const config = sanitizeConfig(raw);
   await Setting.updateOne({ key: CONFIG_KEY }, { $set: { value: config } }, { upsert: true });
   return config;
+}
+
+/** Confirmed upcoming duties of `email` that clash with their availability (to warn the admin). */
+function upcomingConflicts(state: RosterState, entry: RosterAvailabilityEntry): string[] {
+  return state.duties
+    .filter((d) => d.date >= state.result.today && norm(d.assignedUserEmail) === entry.email)
+    .filter((d) => unavailableReason(entry, entry.email, d.date))
+    .map((d) => d.date)
+    .sort();
+}
+
+function notifyAvailabilityChanged(member: RosterMember, by: string, text: string) {
+  runAfterResponse(() =>
+    sendPush(
+      { emails: [member.email] },
+      { title: '📋 Roster availability updated', body: `${by}: ${text}`, url: '/roster', tag: 'sc-roster-availability', priority: 'high' }
+    ).catch((e) => console.warn('Roster push skipped:', e))
+  );
+}
+
+/** Admin sets a member's recurring weekly off-days. Returns confirmed duties that now clash. */
+export async function setOffDays(requester: Requester, email: string, rawDays: unknown) {
+  const state = await loadRosterState();
+  const member = findMember(state, email);
+  const offDays = sanitizeOffDays(rawDays);
+  if (offDays.length >= 7) throw new RosterError('A member must be available on at least one day.');
+  const by = actorName(state, requester);
+  await RosterAvailability.updateOne(
+    { email: member.email },
+    { $set: { offDays, updatedByName: by }, $setOnInsert: { leaves: [] } },
+    { upsert: true }
+  );
+  const entry = { ...(availOf(state, member.email) || { email: member.email, leaves: [] }), offDays };
+  const text = offDays.length
+    ? `your weekly off-day${offDays.length > 1 ? 's are' : ' is'} ${offDays.map((d) => WEEKDAY_NAMES[d]).join(', ')}`
+    : 'you have no weekly off-days';
+  notifyAvailabilityChanged(member, by, text);
+  return { member, conflicts: upcomingConflicts(state, entry) };
+}
+
+/** Admin records leave for a member (inclusive date range). Returns confirmed duties that now clash. */
+export async function addLeave(requester: Requester, email: string, from: unknown, to: unknown, reason: unknown) {
+  if (!isIsoDate(from) || !isIsoDate(to)) throw new RosterError('Valid from/to dates are required.');
+  if (from > to) throw new RosterError('"From" must be on or before "To".');
+  const state = await loadRosterState();
+  if (to < state.result.today) throw new RosterError('This leave is entirely in the past.');
+  if (addDays(from, MAX_LEAVE_DAYS) < to) throw new RosterError(`Leave can be at most ${MAX_LEAVE_DAYS} days.`);
+  const member = findMember(state, email);
+  const current = availOf(state, member.email);
+  if (current?.leaves.some((l) => l.from <= to && from <= l.to)) {
+    throw new RosterError(`${member.name} already has leave overlapping these dates.`, 409);
+  }
+  const by = actorName(state, requester);
+  const leave = {
+    id: `lv_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`,
+    from,
+    to,
+    reason: String(reason || '').trim().slice(0, 200),
+    createdByName: by,
+    createdAt: new Date(),
+  };
+  const pruneBefore = addDays(state.result.today, -LEAVE_HISTORY_DAYS);
+  await RosterAvailability.updateOne(
+    { email: member.email },
+    { $setOnInsert: { offDays: [] }, $set: { updatedByName: by } },
+    { upsert: true }
+  );
+  await RosterAvailability.updateOne({ email: member.email }, { $pull: { leaves: { to: { $lt: pruneBefore } } } });
+  await RosterAvailability.updateOne({ email: member.email }, { $push: { leaves: leave } });
+  const entry = { email: member.email, offDays: current?.offDays || [], leaves: [...(current?.leaves || []), leave] };
+  notifyAvailabilityChanged(member, by, `leave recorded ${from === to ? `on ${from}` : `from ${from} to ${to}`}`);
+  return { member, conflicts: upcomingConflicts(state, entry) };
+}
+
+export async function removeLeave(requester: Requester, email: string, leaveId: unknown) {
+  const state = await loadRosterState();
+  const member = findMember(state, email);
+  const id = String(leaveId || '');
+  if (!id) throw new RosterError('Leave id is required.');
+  const res = await RosterAvailability.updateOne(
+    { email: member.email },
+    { $pull: { leaves: { id } }, $set: { updatedByName: actorName(state, requester) } }
+  );
+  if (!res.modifiedCount) throw new RosterError('Leave not found.', 404);
+  return { member };
 }

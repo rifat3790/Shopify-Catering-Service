@@ -1,8 +1,10 @@
 // Fair-rotation roster engine. Pure functions only (no database / network), shared by the API and tests.
 //
 // How a suggestion is chosen for an open working day:
-//   1. Candidates are the members in rotation, minus anyone who declined that date.
-//   2. A member pinned by an admin for that date wins outright (it still has to be accepted).
+//   1. Candidates are the members in rotation, minus anyone who declined that date, anyone whose weekly
+//      off-day falls on that date, and anyone on leave that date (availability is a hard rule).
+//   2. A member pinned by an admin for that date wins outright (it still has to be accepted) — unless they
+//      became unavailable after being pinned, in which case the pin is ignored and flagged.
 //   3. Otherwise the member with the FEWEST duties wins; ties go to whoever has waited longest since their
 //      last duty, then to whoever joined first, then alphabetically by email (fully deterministic).
 //   4. Nobody gets two working days in a row when anyone else is available.
@@ -39,6 +41,22 @@ export interface RosterPlanEntry {
   declinedEmails?: string[];
 }
 
+export interface RosterLeave {
+  id: string;
+  from: string; // YYYY-MM-DD inclusive
+  to: string; // YYYY-MM-DD inclusive
+  reason?: string;
+  createdByName?: string;
+}
+
+export interface RosterAvailabilityEntry {
+  email: string;
+  offDays: number[]; // 0 = Sunday ... 6 = Saturday
+  leaves: RosterLeave[];
+}
+
+export type UnavailableReason = 'off_day' | 'leave';
+
 export interface RosterConfig {
   workingDays: number[]; // 0 = Sunday ... 6 = Saturday
   excludedEmails: string[];
@@ -62,6 +80,12 @@ export interface RosterDay {
   duty?: RosterDuty;
   suggestion?: { email: string; source: 'auto' | 'admin'; pinnedByName?: string };
   declinedEmails: string[];
+  /** Members in rotation who are unavailable this date (weekly off-day or leave). */
+  unavailable: { email: string; reason: UnavailableReason }[];
+  /** The confirmed member is unavailable this date (off-day / leave added after assigning). */
+  conflict?: UnavailableReason;
+  /** An admin pin that could not be used because that member is unavailable. */
+  pinIgnored?: { email: string; reason: UnavailableReason };
 }
 
 export interface RosterQueueEntry {
@@ -107,6 +131,26 @@ export function sanitizeConfig(raw: Partial<RosterConfig> | null | undefined): R
   };
 }
 
+export const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+export function sanitizeOffDays(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  return Array.from(new Set(raw.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6))).sort();
+}
+
+/** Why `email` cannot take duty on `date`, or null when available. */
+export function unavailableReason(
+  availability: Map<string, RosterAvailabilityEntry> | RosterAvailabilityEntry | undefined,
+  email: string,
+  date: string
+): UnavailableReason | null {
+  const a = availability instanceof Map ? availability.get(norm(email)) : availability;
+  if (!a) return null;
+  if (a.leaves?.some((l) => l.from <= date && date <= l.to)) return 'leave';
+  if (a.offDays?.includes(weekdayOf(date))) return 'off_day';
+  return null;
+}
+
 interface Standing {
   count: number; // effective count used for ordering
   realCount: number;
@@ -126,8 +170,10 @@ export function buildRoster(input: {
   duties: RosterDuty[];
   plans: RosterPlanEntry[];
   config: RosterConfig;
+  availability?: RosterAvailabilityEntry[];
 }): RosterResult {
   const { today, config } = input;
+  const avail = new Map((input.availability || []).map((a) => [norm(a.email), a]));
   const working = new Set(config.workingDays);
   const excluded = new Set(config.excludedEmails.map(norm));
   const memberByEmail = new Map(input.members.map((m) => [norm(m.email), m]));
@@ -184,22 +230,31 @@ export function buildRoster(input: {
     const plan = planByDate.get(date);
     const declined = (plan?.declinedEmails || []).map(norm);
     const duty = dutyByDate.get(date);
+    const unavailable: RosterDay['unavailable'] = [];
+    for (const e of standing.keys()) {
+      const reason = unavailableReason(avail, e, date);
+      if (reason) unavailable.push({ email: e, reason });
+    }
+    const blocked = new Set(unavailable.map((u) => u.email));
 
     if (duty) {
-      days.push({ date, weekday: weekdayOf(date), kind: 'assigned', duty, declinedEmails: declined });
+      const conflict = unavailableReason(avail, duty.assignedUserEmail, date) || undefined;
+      days.push({ date, weekday: weekdayOf(date), kind: 'assigned', duty, declinedEmails: declined, unavailable, conflict });
       prevEmail = norm(duty.assignedUserEmail);
       continue;
     }
 
     const pinned = norm(plan?.pinnedEmail);
     let pick: { email: string; source: 'auto' | 'admin'; pinnedByName?: string } | null = null;
+    const pinReason = pinned ? unavailableReason(avail, pinned, date) : null;
+    const pinIgnored = pinned && pinReason ? { email: pinned, reason: pinReason } : undefined;
 
-    if (pinned && memberByEmail.has(pinned) && !declined.includes(pinned)) {
+    if (pinned && !pinReason && memberByEmail.has(pinned) && !declined.includes(pinned)) {
       pick = { email: pinned, source: 'admin', pinnedByName: plan?.pinnedByName };
     } else {
       const nextDuty = dates[i + 1] ? dutyByDate.get(dates[i + 1]) : undefined;
       const neighbours = new Set([prevEmail, norm(nextDuty?.assignedUserEmail)].filter(Boolean));
-      const candidates = [...standing.entries()].filter(([e]) => !declined.includes(e));
+      const candidates = [...standing.entries()].filter(([e]) => !declined.includes(e) && !blocked.has(e));
       const rested = candidates.filter(([e]) => !neighbours.has(e));
       const pool = (rested.length ? rested : candidates).sort(compareStanding);
       if (pool.length) pick = { email: pool[0][0], source: 'auto' };
@@ -211,10 +266,10 @@ export function buildRoster(input: {
         s.count++;
         s.last = date;
       }
-      days.push({ date, weekday: weekdayOf(date), kind: 'suggested', suggestion: pick, declinedEmails: declined });
+      days.push({ date, weekday: weekdayOf(date), kind: 'suggested', suggestion: pick, declinedEmails: declined, unavailable, pinIgnored });
       prevEmail = pick.email;
     } else {
-      days.push({ date, weekday: weekdayOf(date), kind: 'open', declinedEmails: declined });
+      days.push({ date, weekday: weekdayOf(date), kind: 'open', declinedEmails: declined, unavailable, pinIgnored });
       prevEmail = '';
     }
   }

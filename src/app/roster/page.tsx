@@ -6,6 +6,8 @@ import AuthGuard from '@/components/AuthGuard';
 import LuxuryLoader from '@/components/LuxuryLoader';
 import LuxurySelect from '@/components/LuxurySelect';
 import LoadErrorBanner from '@/components/LoadErrorBanner';
+import ConfirmModal from '@/components/ConfirmModal';
+import AvailabilityManager, { formatRange } from '@/components/roster/AvailabilityManager';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
@@ -25,6 +27,9 @@ import {
   RotateCcw,
   Crown,
   Clock,
+  CalendarOff,
+  Plane,
+  AlertTriangle,
 } from 'lucide-react';
 
 type DayKind = 'assigned' | 'suggested' | 'open';
@@ -36,7 +41,11 @@ interface RosterMemberView {
   avatar?: string;
   department?: string;
   inRotation: boolean;
+  offDays: number[];
+  leaves: { id: string; from: string; to: string; reason?: string; createdByName?: string }[];
 }
+
+type Unavailable = 'off_day' | 'leave';
 
 interface RosterDayView {
   date: string;
@@ -51,6 +60,9 @@ interface RosterDayView {
   };
   suggestion?: { email: string; source: 'auto' | 'admin'; pinnedByName?: string };
   declinedEmails: string[];
+  unavailable: { email: string; reason: Unavailable }[];
+  conflict?: Unavailable;
+  pinIgnored?: { email: string; reason: Unavailable };
 }
 
 interface QueueView {
@@ -99,6 +111,8 @@ function RosterPageContent() {
   const [showSettings, setShowSettings] = useState(false);
   const [draftDays, setDraftDays] = useState<number[]>([]);
   const [draftExcluded, setDraftExcluded] = useState<string[]>([]);
+  const [availabilityFor, setAvailabilityFor] = useState<string | null>(null); // '' = open with first member
+  const [forceAssign, setForceAssign] = useState<{ date: string; email: string; message: string } | null>(null);
 
   const load = async () => {
     try {
@@ -127,6 +141,9 @@ function RosterPageContent() {
   const me = data?.me || (user?.email || '').toLowerCase();
   const myQueue = data?.queue.find((q) => q.email === me);
   const myPending = (data?.days || []).filter((d) => d.kind === 'suggested' && d.suggestion?.email === me);
+  const wd = (i: number) => (bn ? WEEKDAYS_BN : WEEKDAYS_EN)[i];
+  const reasonLabel = (r: Unavailable) => (r === 'leave' ? (bn ? 'ছুটিতে' : 'on leave') : bn ? 'অফ-ডে' : 'off-day');
+  const myMember = data?.members.find((m) => m.email === me);
   const nameOf = (email?: string) => (email && memberByEmail.get(email)?.name) || email?.split('@')[0] || '—';
 
   const act = async (action: string, date?: string, extra: Record<string, unknown> = {}) => {
@@ -141,9 +158,15 @@ function RosterPageContent() {
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.success) {
         toast.success(json.message || 'Done', bn ? 'রোস্টার আপডেট' : 'Roster updated');
+        if (json.warning) toast.warning(json.warning, bn ? 'কনফ্লিক্ট' : 'Conflict');
         setEditing(null);
         await load();
         return true;
+      }
+      if (action === 'assign' && json.code === 'UNAVAILABLE' && !extra.force && date) {
+        // Member is off / on leave that day: let the admin consciously override
+        setForceAssign({ date, email: String(extra.email || ''), message: json.error });
+        return false;
       }
       toast.error(json.error || 'Request failed', bn ? 'সম্ভব হয়নি' : 'Not done');
       await load();
@@ -202,6 +225,15 @@ function RosterPageContent() {
           <div className="flex items-center gap-2 shrink-0">
             {data?.canManage && (
               <button
+                onClick={() => setAvailabilityFor('')}
+                className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-800 text-xs font-bold flex items-center gap-1.5"
+              >
+                <CalendarOff className="w-4 h-4 text-rose-500" />
+                {bn ? 'অফ-ডে ও ছুটি' : 'Off-days & leave'}
+              </button>
+            )}
+            {data?.canManage && (
+              <button
                 onClick={openSettings}
                 className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-800 text-xs font-bold flex items-center gap-1.5"
               >
@@ -258,6 +290,25 @@ function RosterPageContent() {
                 })()}
               </div>
             </div>
+
+            {/* My availability */}
+            {myMember && (
+              <div className="flex flex-wrap items-center gap-2 px-4 py-3 rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 text-xs">
+                <span className="font-bold text-slate-500 uppercase tracking-wider text-[10px] mr-1">{bn ? 'আমার প্রাপ্যতা' : 'My availability'}</span>
+                <span className="flex items-center gap-1">
+                  <CalendarOff className="w-3.5 h-3.5 text-rose-500" />
+                  {myMember.offDays.length
+                    ? `${bn ? 'অফ-ডে' : 'Off'}: ${myMember.offDays.map(wd).join(', ')}`
+                    : bn ? 'কোনো সাপ্তাহিক অফ-ডে নেই' : 'No weekly off-day'}
+                </span>
+                {myMember.leaves.map((l) => (
+                  <span key={l.id} className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20">
+                    <Plane className="w-3 h-3" /> {formatRange(l.from, l.to)}{l.reason ? ` · ${l.reason}` : ''}
+                  </span>
+                ))}
+                <span className="text-[10px] text-slate-400 ml-auto">{bn ? 'পরিবর্তনের জন্য অ্যাডমিনকে বলুন' : 'Ask an admin to change this'}</span>
+              </div>
+            )}
 
             {/* Pending suggestions for me */}
             {myPending.length > 0 && (
@@ -339,6 +390,17 @@ function RosterPageContent() {
                                       : bn ? 'অটো সাজেশন — গ্রহণের অপেক্ষায়' : 'Auto suggestion — awaiting acceptance'}
                                   </p>
                                 )}
+                                {d.conflict && (
+                                  <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                                    <AlertTriangle className="w-3 h-3" />
+                                    {bn ? `এই দিন ${reasonLabel(d.conflict)} — অন্য কাউকে অ্যাসাইন করুন` : `Member is ${reasonLabel(d.conflict)} this day — reassign`}
+                                  </p>
+                                )}
+                                {data.canManage && d.pinIgnored && (
+                                  <p className="text-[10px] text-rose-500 truncate">
+                                    {bn ? 'অ্যাডমিন সাজেশন বাতিল: ' : 'Admin pick skipped: '}{nameOf(d.pinIgnored.email)} ({reasonLabel(d.pinIgnored.reason)})
+                                  </p>
+                                )}
                                 {data.canManage && d.declinedEmails.length > 0 && (
                                   <p className="text-[10px] text-rose-500 truncate">
                                     {bn ? 'না করেছেন: ' : 'Declined: '}{d.declinedEmails.map(nameOf).join(', ')}
@@ -374,12 +436,26 @@ function RosterPageContent() {
                           </div>
                         </div>
 
+                        {d.unavailable.length > 0 && (
+                          <p className="mt-1.5 ml-[4.25rem] text-[10px] text-slate-500 flex flex-wrap gap-x-2 gap-y-0.5">
+                            {d.unavailable.map((u) => (
+                              <span key={u.email} className="inline-flex items-center gap-0.5">
+                                {u.reason === 'leave' ? <Plane className="w-3 h-3 text-sky-500" /> : <CalendarOff className="w-3 h-3 text-rose-400" />}
+                                {nameOf(u.email)}
+                              </span>
+                            ))}
+                          </p>
+                        )}
+
                         {data.canManage && editing === d.date && (
                           <div className="mt-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center gap-2">
                             <LuxurySelect
                               value={pickEmail}
                               onChange={setPickEmail}
-                              options={memberOptions}
+                              options={memberOptions.map((o) => {
+                                const u = d.unavailable.find((x) => x.email === o.value);
+                                return u ? { ...o, subLabel: `${o.subLabel} · ⚠ ${reasonLabel(u.reason)}` } : o;
+                              })}
                               placeholder={bn ? 'মেম্বার নির্বাচন করুন' : 'Select member'}
                               searchable
                               className="flex-1"
@@ -443,10 +519,30 @@ function RosterPageContent() {
                               {bn ? 'ডিউটি' : 'Duties'}: {q.dutyCount}
                               {q.lastDutyDate && ` · ${bn ? 'শেষ' : 'last'} ${prettyDate(q.lastDutyDate)}`}
                             </p>
+                            {m && (m.offDays.length > 0 || m.leaves.length > 0) && (
+                              <p className="text-[10px] flex flex-wrap gap-1 mt-0.5">
+                                {m.offDays.length > 0 && (
+                                  <span className="px-1.5 rounded bg-rose-500/10 text-rose-600 dark:text-rose-300">{bn ? 'অফ' : 'Off'} {m.offDays.map(wd).join(', ')}</span>
+                                )}
+                                {m.leaves.slice(0, 1).map((l) => (
+                                  <span key={l.id} className="px-1.5 rounded bg-sky-500/10 text-sky-600 dark:text-sky-300">{bn ? 'ছুটি' : 'Leave'} {formatRange(l.from, l.to)}</span>
+                                ))}
+                              </p>
+                            )}
                           </div>
                           <span className={`text-[10px] font-mono font-bold ${q.nextKind === 'assigned' ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
                             {q.nextDate ? prettyDate(q.nextDate) : '—'}
                           </span>
+                          {data.canManage && (
+                            <button
+                              onClick={() => setAvailabilityFor(q.email)}
+                              className="p-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800"
+                              title={bn ? 'অফ-ডে ও ছুটি' : 'Off-days & leave'}
+                              aria-label={`${name}: ${bn ? 'অফ-ডে ও ছুটি' : 'off-days & leave'}`}
+                            >
+                              <CalendarOff className="w-3.5 h-3.5 text-rose-400" />
+                            </button>
+                          )}
                         </li>
                       );
                     })}
@@ -473,14 +569,42 @@ function RosterPageContent() {
 
                 <p className="text-[11px] text-slate-500 leading-relaxed px-1">
                   {bn
-                    ? 'অ্যালগরিদম: যার ডিউটি সবচেয়ে কম তাকে আগে, সমান হলে যে সবচেয়ে বেশি দিন ধরে ডিউটি পাননি। কেউ পরপর দুই দিন পাবে না। নতুন মেম্বার বর্তমান সর্বনিম্ন লেভেল থেকে শুরু করবেন। কেউ না করলে পরের জনকে সাজেস্ট করা হবে।'
-                    : 'Algorithm: fewest duties first; ties go to whoever has waited longest. Nobody gets two working days in a row. New members join at the current lowest level. A decline moves the date to the next fair member.'}
+                    ? 'অ্যালগরিদম: যার ডিউটি সবচেয়ে কম তাকে আগে, সমান হলে যে সবচেয়ে বেশি দিন ধরে ডিউটি পাননি। কারো অফ-ডে বা ছুটির দিনে তাকে কখনো সাজেস্ট করা হয় না — তার পালা পরের উপলব্ধ দিনে আসে। কেউ পরপর দুই দিন পাবে না। নতুন মেম্বার বর্তমান সর্বনিম্ন লেভেল থেকে শুরু করবেন। কেউ না করলে পরের জনকে সাজেস্ট করা হবে।'
+                    : 'Algorithm: fewest duties first; ties go to whoever has waited longest. A member is never suggested on their weekly off-day or while on leave — their turn moves to their next available day, so they keep their place. Nobody gets two working days in a row. New members join at the current lowest level. A decline moves the date to the next fair member.'}
                 </p>
               </div>
             </div>
           </>
         ) : null}
       </main>
+
+      {data?.canManage && availabilityFor !== null && (
+        <AvailabilityManager
+          members={data.members}
+          workingDays={data.config.workingDays}
+          today={data.today}
+          bn={bn}
+          busy={!!busy}
+          initialEmail={availabilityFor || undefined}
+          onAction={(action, payload) => act(action, undefined, payload)}
+          onClose={() => setAvailabilityFor(null)}
+        />
+      )}
+
+      <ConfirmModal
+        isOpen={!!forceAssign}
+        onClose={() => setForceAssign(null)}
+        onConfirm={async () => {
+          if (!forceAssign) return;
+          await act('assign', forceAssign.date, { email: forceAssign.email, force: true });
+          setForceAssign(null);
+        }}
+        title={bn ? 'মেম্বার এই দিন অনুপস্থিত' : 'Member is unavailable'}
+        description={forceAssign?.message || ''}
+        confirmText={bn ? 'তবুও অ্যাসাইন করুন' : 'Assign anyway'}
+        variant="warning"
+        loading={!!busy}
+      />
 
       {/* Admin settings */}
       {showSettings && data?.canManage && (

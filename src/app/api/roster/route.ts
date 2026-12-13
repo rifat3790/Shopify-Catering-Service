@@ -11,6 +11,9 @@ import {
   assignDirect,
   resetDate,
   saveRosterConfig,
+  setOffDays,
+  addLeave,
+  removeLeave,
   RosterError,
 } from '@/lib/rosterService';
 
@@ -18,7 +21,7 @@ const NO_STORE = { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-ag
 
 function fail(error: unknown) {
   if (error instanceof RosterError) {
-    return NextResponse.json({ success: false, error: error.message }, { status: error.status });
+    return NextResponse.json({ success: false, error: error.message, code: error.code }, { status: error.status });
   }
   if (error instanceof DatabaseUnavailableError) {
     return NextResponse.json({ success: false, error: error.message }, { status: 503 });
@@ -27,13 +30,20 @@ function fail(error: unknown) {
   return NextResponse.json({ success: false, error: 'Roster request failed. Please try again.' }, { status: 500 });
 }
 
+function conflictWarning(name: string, dates: string[]) {
+  return dates.length
+    ? `${name} is already confirmed on ${dates.join(', ')}, which is now an off-day/leave. Reassign ${dates.length > 1 ? 'those dates' : 'that date'}.`
+    : '';
+}
+
 // GET: the full roster (assigned days, suggestions, everyone's serial). Any signed-in member.
 export async function GET(request: Request) {
   const auth = await requireUser(request);
   if (auth instanceof NextResponse) return auth;
 
   try {
-    const { result, config, members, history } = await loadRosterState();
+    const { result, config, members, history, availability } = await loadRosterState();
+    const availByEmail = new Map(availability.map((a) => [a.email, a]));
     const isAdmin = isAdminRole(auth);
     return NextResponse.json(
       {
@@ -51,6 +61,17 @@ export async function GET(request: Request) {
             avatar: m.avatar,
             department: m.department,
             inRotation: !config.excludedEmails.includes(m.email),
+            offDays: availByEmail.get(m.email)?.offDays || [],
+            // Everyone can see who is away when; the reason is only for admins and the member themself
+            leaves: (availByEmail.get(m.email)?.leaves || [])
+              .filter((l) => l.to >= result.today)
+              .sort((a, b) => a.from.localeCompare(b.from))
+              .map((l) => ({
+                id: l.id,
+                from: l.from,
+                to: l.to,
+                ...(isAdmin || m.email === auth.email ? { reason: l.reason, createdByName: l.createdByName } : {}),
+              })),
           })),
           days: result.days.map((d) => ({
             ...d,
@@ -76,7 +97,8 @@ export async function GET(request: Request) {
 
 // POST: { action, date?, email?, config? }
 //   member: accept | decline           (only for a date where they are the current suggestion)
-//   admin:  suggest | assign | reset | config
+//   admin:  suggest | assign (force to override availability) | reset | config
+//           offdays { email, offDays } | leave_add { email, from, to, reason } | leave_remove { email, leaveId }
 export async function POST(request: Request) {
   const auth = await requireUser(request);
   if (auth instanceof NextResponse) return auth;
@@ -91,19 +113,21 @@ export async function POST(request: Request) {
   const date = body?.date;
   const email = typeof body?.email === 'string' ? body.email.toLowerCase().trim() : '';
 
-  const adminOnly = ['suggest', 'assign', 'reset', 'config'];
+  const adminOnly = ['suggest', 'assign', 'reset', 'config', 'offdays', 'leave_add', 'leave_remove'];
+  const dateless = ['config', 'offdays', 'leave_add', 'leave_remove'];
   if (adminOnly.includes(action) && !isAdminRole(auth)) {
     return NextResponse.json({ success: false, error: 'Admin access required.' }, { status: 403 });
   }
-  if (action !== 'config' && !isIsoDate(date)) {
+  if (!dateless.includes(action) && !isIsoDate(date)) {
     return NextResponse.json({ success: false, error: 'A valid date (YYYY-MM-DD) is required' }, { status: 400 });
   }
-  if ((action === 'suggest' || action === 'assign') && !email) {
+  if (['suggest', 'assign', 'offdays', 'leave_add', 'leave_remove'].includes(action) && !email) {
     return NextResponse.json({ success: false, error: 'Select a member' }, { status: 400 });
   }
 
   try {
     let message = '';
+    let warning = '';
     switch (action) {
       case 'accept': {
         const duty = await acceptSuggestion(auth, date);
@@ -119,7 +143,7 @@ export async function POST(request: Request) {
         message = 'Suggestion updated — waiting for the member to accept';
         break;
       case 'assign': {
-        const duty = await assignDirect(auth, date, email);
+        const duty = await assignDirect(auth, date, email, body?.force === true);
         message = `Duty for ${duty.date} assigned to ${duty.assignedUserName}`;
         break;
       }
@@ -127,6 +151,23 @@ export async function POST(request: Request) {
         await resetDate(date);
         message = 'Date reset to the automatic suggestion';
         break;
+      case 'offdays': {
+        const { member, conflicts } = await setOffDays(auth, email, body?.offDays);
+        message = `Weekly off-days saved for ${member.name}`;
+        warning = conflictWarning(member.name, conflicts);
+        break;
+      }
+      case 'leave_add': {
+        const { member, conflicts } = await addLeave(auth, email, body?.from, body?.to, body?.reason);
+        message = `Leave recorded for ${member.name}`;
+        warning = conflictWarning(member.name, conflicts);
+        break;
+      }
+      case 'leave_remove': {
+        const { member } = await removeLeave(auth, email, body?.leaveId);
+        message = `Leave removed for ${member.name}`;
+        break;
+      }
       case 'config':
         await saveRosterConfig(body?.config || {});
         message = 'Roster settings saved';
@@ -135,7 +176,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ success: false, error: 'Unknown action' }, { status: 400 });
     }
     await markChanged('duty');
-    return NextResponse.json({ success: true, message });
+    return NextResponse.json({ success: true, message, ...(warning ? { warning } : {}) });
   } catch (error) {
     return fail(error);
   }
