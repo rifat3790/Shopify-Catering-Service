@@ -599,8 +599,8 @@ function RosterPageContent() {
 
                 <p className="text-[11px] text-slate-500 leading-relaxed px-1">
                   {bn
-                    ? 'অ্যালগরিদম: যার ডিউটি সবচেয়ে কম তাকে আগে, সমান হলে যে সবচেয়ে বেশি দিন ধরে ডিউটি পাননি। কারো অফ-ডে বা ছুটির দিনে তাকে কখনো সাজেস্ট করা হয় না — তার পালা পরের উপলব্ধ দিনে আসে। কেউ পরপর দুই দিন পাবে না। নতুন মেম্বার বর্তমান সর্বনিম্ন লেভেল থেকে শুরু করবেন। কেউ না করলে পরের জনকে সাজেস্ট করা হবে।'
-                    : 'Algorithm: fewest duties first; ties go to whoever has waited longest. A member is never suggested on their weekly off-day or while on leave — their turn moves to their next available day, so they keep their place. Nobody gets two working days in a row. New members join at the current lowest level. A decline moves the date to the next fair member.'}
+                    ? 'অ্যালগরিদম: সিরিয়াল অনুযায়ী একে একে — যার শেষ ডিউটি সবচেয়ে আগে সে আগে পাবে। ডিউটি শেষ হলে সে লাইনের একদম পেছনে চলে যায়। কারো অফ-ডে বা ছুটির দিনে তাকে সাজেস্ট করা হয় না — সে তার জায়গা ধরে রাখে এবং পরের উপলব্ধ দিনে পায়। নতুন মেম্বার স্বয়ংক্রিয়ভাবে লাইনের পেছনে যুক্ত হবেন। এক রাউন্ডে প্রত্যেকে একবারই দেখাবে।'
+                    : 'Algorithm: strict serial rotation — whoever served longest ago is next, and after a duty that member moves to the back of the line. A member is never suggested on their weekly off-day or while on leave — they keep their place and take their next available day. New members join the back of the line automatically. One round is shown, so each member appears once.'}
                 </p>
               </div>
             </div>

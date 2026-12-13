@@ -725,7 +725,7 @@ export async function checkAndRunTelegramAutomations() {
       settings.morningAlertEnabled &&
       orderCtrl.ordersEnabled !== false &&
       totalMinutes >= morningMins &&
-      totalMinutes <= cutoffMins &&
+      totalMinutes < cutoffMins &&
       settings.lastMorningAlertDate !== todayStr
     ) {
       const lock = await claim('lastMorningAlertDate');
@@ -749,12 +749,12 @@ export async function checkAndRunTelegramAutomations() {
       }
     }
 
-    // 3. Cutoff report (once per day, after cutoff; skipped when orders are disabled e.g. holidays)
+    // 3. Cutoff report (once per day, AT the cutoff minute; skipped when orders are disabled e.g. holidays)
     if (
       settings.cutoffAlertEnabled &&
       orderCtrl.cutoffEnabled !== false &&
       orderCtrl.ordersEnabled !== false &&
-      totalMinutes > cutoffMins &&
+      totalMinutes >= cutoffMins &&
       settings.lastCutoffReportDate !== todayStr
     ) {
       const lock = await claim('lastCutoffReportDate');

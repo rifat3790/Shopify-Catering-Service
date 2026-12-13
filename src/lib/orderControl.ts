@@ -54,7 +54,7 @@ export function evaluateOrderAllowed(settings: OrderControlData) {
   const cutoffM = isNaN(rawM) ? 20 : rawM;
   const cutoffTotal = cutoffH * 60 + cutoffM;
 
-  const isAllowed = currentTotal <= cutoffTotal;
+  const isAllowed = currentTotal < cutoffTotal; // closes exactly at the cutoff minute (e.g. 09:20:00)
   const remaining = Math.max(0, cutoffTotal - currentTotal);
 
   const ampm = cutoffH >= 12 ? 'PM' : 'AM';

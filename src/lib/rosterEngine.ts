@@ -1,17 +1,15 @@
-// Fair-rotation roster engine. Pure functions only (no database / network), shared by the API and tests.
+// Strict round-robin roster engine. Pure functions only (no database / network), shared by the API and tests.
 //
 // How a suggestion is chosen for an open working day:
-//   1. Candidates are the members in rotation, minus anyone who declined that date, anyone whose weekly
-//      off-day falls on that date, and anyone on leave that date (availability is a hard rule).
-//   2. A member pinned by an admin for that date wins outright (it still has to be accepted) — unless they
+//   1. The queue is ordered by each member's most recent duty: whoever served longest ago is next
+//      (never served = front). Past duty COUNTS do not matter — only the order of turns.
+//   2. Whoever does a duty moves to the back of the line.
+//   3. Members who declined that date, or whose weekly off-day / leave falls on it, are skipped for that
+//      date only; they keep their place and take the next date they are available.
+//   4. A member pinned by an admin for that date wins outright (it still has to be accepted) — unless they
 //      became unavailable after being pinned, in which case the pin is ignored and flagged.
-//   3. Otherwise the member with the FEWEST duties wins; ties go to whoever has waited longest since their
-//      last duty, then to whoever joined first, then alphabetically by email (fully deterministic).
-//   4. Nobody gets two working days in a row when anyone else is available.
-//   5. Members who joined after the rotation started begin at the current lowest duty count, so a newcomer
-//      is not handed every duty until they "catch up".
-// Every projected pick is fed back into the counts before the next date, so the whole horizon is one
-// consistent rotation and each member sees their real serial number.
+//   5. New members (joined after STRICT_ROTATION_START) join at the back of the line automatically.
+// The projection covers exactly one round from today, so each member appears once.
 
 export interface RosterMember {
   id: string;
@@ -151,15 +149,21 @@ export function unavailableReason(
   return null;
 }
 
+/**
+ * The day the strict round-robin took over. Members who joined after this date enter the queue at the
+ * back (as if their "last duty" was the day they joined); members who were already here keep the order
+ * given by their last duty (never served = front of the line).
+ */
+export const STRICT_ROTATION_START = '2026-12-13';
+
 interface Standing {
-  count: number; // effective count used for ordering
   realCount: number;
-  last: string; // '' = never
+  last: string; // queue key: most recent duty (or join date for newcomers); '' = never -> front
   joined: string;
 }
 
+// Strict queue order: whoever served longest ago goes first; ties by join date, then email.
 const compareStanding = (a: [string, Standing], b: [string, Standing]) =>
-  a[1].count - b[1].count ||
   a[1].last.localeCompare(b[1].last) ||
   a[1].joined.localeCompare(b[1].joined) ||
   a[0].localeCompare(b[0]);
@@ -183,27 +187,24 @@ export function buildRoster(input: {
   for (const d of input.duties) if (isIsoDate(d.date) && d.assignedUserEmail) dutyByDate.set(d.date, d);
   const planByDate = new Map(input.plans.map((p) => [p.date, p]));
 
-  // --- standings from every duty on record (past and already-assigned future dates) ---
+  // --- queue position from the duty record (past duties and already-confirmed future dates) ---
   const standing = new Map<string, Standing>();
   for (const m of rotation) {
-    standing.set(norm(m.email), { count: 0, realCount: 0, last: '', joined: (m.joinedAt || '').slice(0, 10) });
+    standing.set(norm(m.email), { realCount: 0, last: '', joined: (m.joinedAt || '').slice(0, 10) });
   }
-  let firstDutyDate = '';
+  // Members already confirmed for a future date: their turn is taken, so they are not suggested earlier
+  const reservedUntil = new Map<string, string>();
   for (const d of dutyByDate.values()) {
-    if (!firstDutyDate || d.date < firstDutyDate) firstDutyDate = d.date;
-    const s = standing.get(norm(d.assignedUserEmail));
+    const e = norm(d.assignedUserEmail);
+    const s = standing.get(e);
     if (!s) continue;
-    s.count++;
     s.realCount++;
     if (d.date > s.last) s.last = d.date;
+    if (d.date > today && d.date > (reservedUntil.get(e) || '')) reservedUntil.set(e, d.date);
   }
-  // Newcomers start level with the least-served existing member
-  const served = [...standing.values()].filter((s) => s.realCount > 0).map((s) => s.count);
-  if (firstDutyDate && served.length) {
-    const floor = Math.min(...served);
-    for (const s of standing.values()) {
-      if (s.realCount === 0 && s.joined && s.joined > firstDutyDate) s.count = floor;
-    }
+  // Newcomers (joined after the strict rotation began) go to the back of the line
+  for (const s of standing.values()) {
+    if (s.joined && s.joined > STRICT_ROTATION_START && s.joined > s.last) s.last = s.joined;
   }
   const lastDutyOnOrBefore = new Map<string, string>();
   for (const d of dutyByDate.values()) {
@@ -211,25 +212,26 @@ export function buildRoster(input: {
     if (d.date <= today && d.date > (lastDutyOnOrBefore.get(e) || '')) lastDutyOnOrBefore.set(e, d.date);
   }
 
-  // --- horizon: enough working days that every member in rotation gets a projected turn ---
-  const target = Math.min(MAX_HORIZON_DAYS, Math.max(config.horizonDays, rotation.length));
-  const dates: string[] = [];
-  let workingCount = 0;
-  for (let i = 0; workingCount < target && i < MAX_HORIZON_DAYS * 3; i++) {
-    const date = addDays(today, i);
-    const isWorking = working.has(weekdayOf(date));
-    if (isWorking) workingCount++;
-    if (isWorking || dutyByDate.has(date)) dates.push(date);
-  }
-
-  // --- simulate the rotation day by day ---
+  // --- walk forward from today: exactly ONE round, so every member appears once ---
+  // A member whose weekly off-day / leave falls on a date is skipped for that date only; they keep their
+  // place and take the next date they are available. Whoever serves moves to the back of the line.
   const days: RosterDay[] = [];
-  let prevEmail = '';
-  for (let i = 0; i < dates.length; i++) {
-    const date = dates[i];
+  const appeared = new Set<string>();
+  const isDue = (e: string, date: string) => !appeared.has(e) && !((reservedUntil.get(e) || '') > date);
+  for (let i = 0; i < MAX_HORIZON_DAYS * 3; i++) {
+    const date = addDays(today, i);
+    const duty = dutyByDate.get(date);
+    if (!working.has(weekdayOf(date)) && !duty) continue;
+
+    const due = [...standing.keys()].filter((e) => isDue(e, date));
+    // Round complete (or nobody left to wait for) -> stop. Today is always shown.
+    if (date !== today && !duty) {
+      if (!due.length) break;
+      if (due.every((e) => unavailableReason(avail, e, date) === 'leave')) break;
+    }
+
     const plan = planByDate.get(date);
     const declined = (plan?.declinedEmails || []).map(norm);
-    const duty = dutyByDate.get(date);
     const unavailable: RosterDay['unavailable'] = [];
     for (const e of standing.keys()) {
       const reason = unavailableReason(avail, e, date);
@@ -240,7 +242,8 @@ export function buildRoster(input: {
     if (duty) {
       const conflict = unavailableReason(avail, duty.assignedUserEmail, date) || undefined;
       days.push({ date, weekday: weekdayOf(date), kind: 'assigned', duty, declinedEmails: declined, unavailable, conflict });
-      prevEmail = norm(duty.assignedUserEmail);
+      const e = norm(duty.assignedUserEmail);
+      appeared.add(e);
       continue;
     }
 
@@ -252,25 +255,24 @@ export function buildRoster(input: {
     if (pinned && !pinReason && memberByEmail.has(pinned) && !declined.includes(pinned)) {
       pick = { email: pinned, source: 'admin', pinnedByName: plan?.pinnedByName };
     } else {
-      const nextDuty = dates[i + 1] ? dutyByDate.get(dates[i + 1]) : undefined;
-      const neighbours = new Set([prevEmail, norm(nextDuty?.assignedUserEmail)].filter(Boolean));
-      const candidates = [...standing.entries()].filter(([e]) => !declined.includes(e) && !blocked.has(e));
-      const rested = candidates.filter(([e]) => !neighbours.has(e));
-      const pool = (rested.length ? rested : candidates).sort(compareStanding);
+      const free = (e: string) => !declined.includes(e) && !blocked.has(e);
+      // 1) next in line among those who have not had their turn this round
+      let pool = [...standing.entries()].filter(([e]) => free(e) && isDue(e, date));
+      // 2) everyone still due is off / declined today -> next in line among the rest (not already reserved later)
+      if (!pool.length) pool = [...standing.entries()].filter(([e]) => free(e) && !((reservedUntil.get(e) || '') > date));
+      // 3) last resort
+      if (!pool.length) pool = [...standing.entries()].filter(([e]) => free(e));
+      pool.sort(compareStanding);
       if (pool.length) pick = { email: pool[0][0], source: 'auto' };
     }
 
     if (pick) {
       const s = standing.get(pick.email);
-      if (s) {
-        s.count++;
-        s.last = date;
-      }
+      if (s) s.last = date; // served -> back of the line
+      appeared.add(pick.email);
       days.push({ date, weekday: weekdayOf(date), kind: 'suggested', suggestion: pick, declinedEmails: declined, unavailable, pinIgnored });
-      prevEmail = pick.email;
     } else {
       days.push({ date, weekday: weekdayOf(date), kind: 'open', declinedEmails: declined, unavailable, pinIgnored });
-      prevEmail = '';
     }
   }
 
