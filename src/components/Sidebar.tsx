@@ -33,7 +33,8 @@ import {
   Edit3,
   Receipt,
   Lock,
-  Palette
+  Palette,
+  CalendarClock
 } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
 import { useLiveRefresh } from '@/lib/liveSync';
@@ -142,6 +143,14 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
       icon: TableProperties,
       badge: 'Live',
       show: !!user && (isSuper || isRouteAllowed('/tracker')),
+    },
+    {
+      href: '/roster',
+      labelEn: 'Duty Roster',
+      labelBn: 'ডিউটি রোস্টার',
+      icon: CalendarClock,
+      badge: 'New',
+      show: !!user,
     },
     {
       href: '/members',

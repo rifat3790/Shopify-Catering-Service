@@ -34,6 +34,7 @@ const PAGE_TITLE_MAP: Record<string, string> = {
   '/chat': 'Live Team & Voice Chat',
   '/tracker': 'Daily Ledger & Payment Tracker',
   '/members': 'Team Directory & Balances',
+  '/roster': 'Duty Roster',
   '/user': 'My Personal Catering Hub',
   '/pos': 'Express Counter POS',
   '/super-admin': 'Super Admin Command Center',

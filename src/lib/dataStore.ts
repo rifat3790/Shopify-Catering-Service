@@ -3677,6 +3677,64 @@ export async function assignDailyDuty(dutyData: {
   return assignment;
 }
 
+/**
+ * Creates the duty for a date ONLY if nobody holds it yet (atomic insert on the unique date index).
+ * Used when a member accepts a roster suggestion: two people accepting at once can never both win,
+ * and an admin's existing assignment is never overwritten. Returns null when the date is already taken.
+ */
+export async function claimDailyDutyIfOpen(dutyData: {
+  date: string;
+  assignedUserId: string;
+  assignedUserName: string;
+  assignedUserEmail: string;
+  assignedUserAvatar?: string;
+  assignedUserPhone?: string;
+  assignedByUserId?: string;
+  assignedByName?: string;
+}): Promise<DailyDutyAssignment | null> {
+  const cleanDate = dutyData.date.trim();
+  const conn = await connectToDatabase();
+  if (!conn || !DutyAssignment) throw new DatabaseUnavailableError();
+
+  const now = new Date();
+  let saved: any = null;
+  try {
+    saved = await DutyAssignment.create({
+      ...dutyData,
+      date: cleanDate,
+      assignedUserEmail: dutyData.assignedUserEmail.toLowerCase().trim(),
+      status: 'in_progress',
+      acknowledged: true,
+    });
+  } catch (err: any) {
+    if (err?.code === 11000) return null; // someone else holds this date
+    throw err;
+  }
+
+  const assignment: DailyDutyAssignment = {
+    id: saved._id?.toString() || `duty_${cleanDate}`,
+    date: cleanDate,
+    assignedUserId: saved.assignedUserId,
+    assignedUserName: saved.assignedUserName,
+    assignedUserEmail: saved.assignedUserEmail,
+    assignedUserAvatar: saved.assignedUserAvatar,
+    assignedUserPhone: saved.assignedUserPhone,
+    assignedByUserId: saved.assignedByUserId,
+    assignedByName: saved.assignedByName,
+    instructions: saved.instructions,
+    status: 'in_progress',
+    tasks: saved.tasks || [],
+    acknowledged: true,
+    createdAt: saved.createdAt?.toISOString?.() || now.toISOString(),
+    updatedAt: saved.updatedAt?.toISOString?.() || now.toISOString(),
+  };
+  runAfterResponse(() => fbUpsertDoc(FB_COLLECTIONS.duties, assignment.date, assignment));
+  const idx = dailyDutiesCache.findIndex(d => d.date === cleanDate);
+  if (idx !== -1) dailyDutiesCache[idx] = assignment;
+  else dailyDutiesCache.unshift(assignment);
+  return assignment;
+}
+
 export async function updateDailyDutyStatus(
   dutyIdOrDate: string,
   status?: 'assigned' | 'in_progress' | 'completed',

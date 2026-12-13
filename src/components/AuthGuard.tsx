@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
-import { UserRole, RoutePermissions, DEFAULT_ROUTE_PERMISSIONS } from '@/lib/types';
+import { UserRole, RoutePermissions, DEFAULT_ROUTE_PERMISSIONS, ALWAYS_ALLOWED_PATHS } from '@/lib/types';
 import Link from 'next/link';
 import { ShieldAlert, Lock, ArrowRight, ShieldX, Clock, RefreshCw, LogOut, ShieldCheck, CheckCircle2 } from 'lucide-react';
 import LuxuryLoader from '@/components/LuxuryLoader';
@@ -352,7 +352,7 @@ export default function AuthGuard({ children, allowedRoles }: AuthGuardProps) {
     const allowedPaths = routePerms[roleKey] || DEFAULT_ROUTE_PERMISSIONS[roleKey];
     
     // Check if the current pathname is restricted
-    const isLocked = !allowedPaths.some(p => pathname === p || pathname.startsWith(p + '/'));
+    const isLocked = ![...allowedPaths, ...ALWAYS_ALLOWED_PATHS].some(p => pathname === p || pathname.startsWith(p + '/'));
 
     if (isLocked) {
       return (

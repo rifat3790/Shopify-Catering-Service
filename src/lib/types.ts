@@ -177,6 +177,9 @@ export interface RoutePermissions {
   user: string[];
 }
 
+/** Pages every signed-in, approved member can always open (not lockable per role). */
+export const ALWAYS_ALLOWED_PATHS = ['/roster'];
+
 export const DEFAULT_ROUTE_PERMISSIONS: RoutePermissions = {
   admin: ['/menu', '/orders', '/chat', '/tracker', '/members', '/pos', '/user', '/admin'],
   user: ['/menu', '/orders', '/chat', '/user'],

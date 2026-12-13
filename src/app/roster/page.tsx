@@ -1,0 +1,551 @@
+'use client';
+
+import React, { useEffect, useMemo, useState } from 'react';
+import Sidebar from '@/components/Sidebar';
+import AuthGuard from '@/components/AuthGuard';
+import LuxuryLoader from '@/components/LuxuryLoader';
+import LuxurySelect from '@/components/LuxurySelect';
+import LoadErrorBanner from '@/components/LoadErrorBanner';
+import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
+import { useToast } from '@/context/ToastContext';
+import { useLiveRefresh } from '@/lib/liveSync';
+import { getClientCache, setClientCache } from '@/lib/clientCache';
+import {
+  CalendarClock,
+  CheckCircle2,
+  XCircle,
+  Sparkles,
+  UserCog,
+  UserCheck,
+  RefreshCw,
+  ListOrdered,
+  History,
+  Settings2,
+  RotateCcw,
+  Crown,
+  Clock,
+} from 'lucide-react';
+
+type DayKind = 'assigned' | 'suggested' | 'open';
+
+interface RosterMemberView {
+  id: string;
+  name: string;
+  email: string;
+  avatar?: string;
+  department?: string;
+  inRotation: boolean;
+}
+
+interface RosterDayView {
+  date: string;
+  weekday: number;
+  kind: DayKind;
+  duty?: {
+    assignedUserEmail: string;
+    assignedUserName: string;
+    assignedUserAvatar?: string;
+    assignedByName?: string;
+    status?: string;
+  };
+  suggestion?: { email: string; source: 'auto' | 'admin'; pinnedByName?: string };
+  declinedEmails: string[];
+}
+
+interface QueueView {
+  email: string;
+  serial: number;
+  dutyCount: number;
+  lastDutyDate: string | null;
+  nextDate: string | null;
+  nextKind: 'assigned' | 'suggested' | null;
+}
+
+interface RosterData {
+  today: string;
+  me: string;
+  canManage: boolean;
+  config: { workingDays: number[]; horizonDays: number; excludedEmails: string[] };
+  members: RosterMemberView[];
+  days: RosterDayView[];
+  queue: QueueView[];
+  history: { date: string; assignedUserName: string; assignedUserEmail: string; assignedUserAvatar?: string; status?: string }[];
+}
+
+const WEEKDAYS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const WEEKDAYS_BN = ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহঃ', 'শুক্র', 'শনি'];
+
+const avatarFor = (name: string, url?: string) =>
+  url || `https://ui-avatars.com/api/?name=${encodeURIComponent(name || 'M')}&background=047857&color=fff`;
+
+function prettyDate(date: string) {
+  const d = new Date(`${date}T00:00:00Z`);
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+}
+
+function RosterPageContent() {
+  const { user } = useAuth();
+  const { language } = useLanguage();
+  const { toast } = useToast();
+  const bn = language === 'bn';
+
+  const [data, setData] = useState<RosterData | null>(() => getClientCache<RosterData>('roster_data'));
+  const [loading, setLoading] = useState(() => !getClientCache<RosterData>('roster_data'));
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null); // `${action}:${date}`
+  const [editing, setEditing] = useState<string | null>(null); // date being edited by admin
+  const [pickEmail, setPickEmail] = useState('');
+  const [showSettings, setShowSettings] = useState(false);
+  const [draftDays, setDraftDays] = useState<number[]>([]);
+  const [draftExcluded, setDraftExcluded] = useState<string[]>([]);
+
+  const load = async () => {
+    try {
+      const res = await fetch(`/api/roster?t=${Date.now()}`, { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success) {
+        setData(json.data);
+        setClientCache('roster_data', json.data);
+        setLoadError(null);
+      } else {
+        setLoadError(json?.error || `Failed to load roster (${res.status})`);
+      }
+    } catch (e: any) {
+      setLoadError(e?.message || 'Failed to load roster');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+  useLiveRefresh(['duty', 'users'], load);
+
+  const memberByEmail = useMemo(() => new Map((data?.members || []).map((m) => [m.email, m])), [data]);
+  const me = data?.me || (user?.email || '').toLowerCase();
+  const myQueue = data?.queue.find((q) => q.email === me);
+  const myPending = (data?.days || []).filter((d) => d.kind === 'suggested' && d.suggestion?.email === me);
+  const nameOf = (email?: string) => (email && memberByEmail.get(email)?.name) || email?.split('@')[0] || '—';
+
+  const act = async (action: string, date?: string, extra: Record<string, unknown> = {}) => {
+    const key = `${action}:${date || ''}`;
+    setBusy(key);
+    try {
+      const res = await fetch('/api/roster', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, date, ...extra }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.success) {
+        toast.success(json.message || 'Done', bn ? 'রোস্টার আপডেট' : 'Roster updated');
+        setEditing(null);
+        await load();
+        return true;
+      }
+      toast.error(json.error || 'Request failed', bn ? 'সম্ভব হয়নি' : 'Not done');
+      await load();
+    } catch (e: any) {
+      toast.error(e?.message || 'Network error');
+    } finally {
+      setBusy(null);
+    }
+    return false;
+  };
+
+  const openSettings = () => {
+    if (!data) return;
+    setDraftDays(data.config.workingDays);
+    setDraftExcluded(data.config.excludedEmails);
+    setShowSettings(true);
+  };
+
+  const saveSettings = async () => {
+    const ok = await act('config', undefined, {
+      config: { workingDays: draftDays, excludedEmails: draftExcluded, horizonDays: data?.config.horizonDays },
+    });
+    if (ok) setShowSettings(false);
+  };
+
+  const memberOptions = (data?.members || []).map((m) => ({
+    value: m.email,
+    label: m.name,
+    subLabel: `${m.department || ''}${m.inRotation ? '' : ' · not in rotation'}`,
+  }));
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col lg:flex-row text-slate-900 dark:text-slate-100">
+      <Sidebar />
+
+      <main className="flex-1 w-full min-w-0 px-3.5 sm:px-6 lg:px-10 py-6 sm:py-8 space-y-6">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-emerald-900/40">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-tr from-emerald-800 to-emerald-600 p-[2px] shadow-lg shrink-0">
+              <div className="w-full h-full bg-white dark:bg-slate-950 rounded-[14px] flex items-center justify-center">
+                <CalendarClock className="w-5 h-5 sm:w-6 sm:h-6 text-amber-500 dark:text-amber-400" />
+              </div>
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-2xl font-bold font-serif text-slate-900 dark:text-white">
+                {bn ? 'ডিউটি রোস্টার' : 'Duty Roster'}
+              </h1>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {bn
+                  ? 'কে কবে ডিউটিতে, সবার সিরিয়াল এবং ন্যায্য রোটেশন অনুযায়ী স্বয়ংক্রিয় সাজেশন'
+                  : 'Who is on duty when, everyone’s serial, and fair-rotation suggestions'}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {data?.canManage && (
+              <button
+                onClick={openSettings}
+                className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-800 text-xs font-bold flex items-center gap-1.5"
+              >
+                <Settings2 className="w-4 h-4 text-amber-500" />
+                {bn ? 'সেটিংস' : 'Settings'}
+              </button>
+            )}
+            <button
+              onClick={() => load()}
+              title="Refresh"
+              className="p-2.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-800"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {loadError && <LoadErrorBanner message={loadError} onRetry={() => load()} />}
+
+        {loading && !data ? (
+          <LuxuryLoader size="md" message={bn ? 'রোস্টার লোড হচ্ছে...' : 'Loading roster...'} />
+        ) : data ? (
+          <>
+            {/* My status */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="p-4 rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{bn ? 'আমার সিরিয়াল' : 'My serial'}</p>
+                <p className="text-3xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-1">
+                  {myQueue ? `#${myQueue.serial}` : '—'}
+                  <span className="text-sm text-slate-400 font-bold"> / {data.queue.length}</span>
+                </p>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  {myQueue ? (bn ? `মোট ডিউটি: ${myQueue.dutyCount}` : `Duties on record: ${myQueue.dutyCount}`) : (bn ? 'আপনি রোটেশনে নেই' : 'You are not in the rotation')}
+                </p>
+              </div>
+              <div className="p-4 rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{bn ? 'আমার পরের ডিউটি' : 'My next duty'}</p>
+                <p className="text-xl font-bold mt-1">
+                  {myQueue?.nextDate ? `${WEEKDAYS_EN[new Date(`${myQueue.nextDate}T00:00:00Z`).getUTCDay()]}, ${prettyDate(myQueue.nextDate)}` : '—'}
+                </p>
+                {myQueue?.nextKind && (
+                  <span className={`inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full border ${myQueue.nextKind === 'assigned' ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30'}`}>
+                    {myQueue.nextKind === 'assigned' ? (bn ? 'কনফার্মড' : 'Confirmed') : (bn ? 'সাজেস্টেড — গ্রহণ করুন' : 'Suggested — please accept')}
+                  </span>
+                )}
+              </div>
+              <div className="p-4 rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{bn ? 'আজ ডিউটিতে' : 'On duty today'}</p>
+                {(() => {
+                  const t = data.days.find((d) => d.date === data.today);
+                  if (t?.kind === 'assigned') return <p className="text-xl font-bold mt-1">{t.duty?.assignedUserName}</p>;
+                  if (t?.kind === 'suggested') return <p className="text-sm font-bold mt-2 text-amber-600 dark:text-amber-400">{bn ? 'সাজেস্টেড: ' : 'Suggested: '}{nameOf(t.suggestion?.email)}</p>;
+                  return <p className="text-sm mt-2 text-slate-500">{bn ? 'আজ ডিউটি নেই / ছুটির দিন' : 'No duty today / off day'}</p>;
+                })()}
+              </div>
+            </div>
+
+            {/* Pending suggestions for me */}
+            {myPending.length > 0 && (
+              <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/15 via-emerald-500/10 to-transparent border border-amber-500/40 space-y-3">
+                <p className="text-sm font-bold flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-amber-500" />
+                  {bn ? 'রোটেশন অনুযায়ী আপনাকে সাজেস্ট করা হয়েছে' : 'The rotation suggests you for'}
+                </p>
+                {myPending.map((d) => (
+                  <div key={d.date} className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-white/70 dark:bg-slate-950/60 border border-amber-500/20">
+                    <div>
+                      <p className="font-bold">{WEEKDAYS_EN[d.weekday]}, {prettyDate(d.date)} <span className="font-mono text-xs text-slate-500">{d.date}</span></p>
+                      {d.suggestion?.source === 'admin' && (
+                        <p className="text-[11px] text-slate-500">{bn ? 'সাজেস্ট করেছেন' : 'Suggested by'} {d.suggestion.pinnedByName || 'Admin'}</p>
+                      )}
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        disabled={!!busy}
+                        onClick={() => act('accept', d.date)}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1 disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" /> {busy === `accept:${d.date}` ? '...' : bn ? 'গ্রহণ করুন' : 'Accept'}
+                      </button>
+                      <button
+                        disabled={!!busy}
+                        onClick={() => act('decline', d.date)}
+                        className="px-3 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-bold flex items-center gap-1 disabled:opacity-50"
+                      >
+                        <XCircle className="w-3.5 h-3.5 text-rose-500" /> {bn ? 'পারব না' : 'Decline'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+              {/* Upcoming roster */}
+              <section className="xl:col-span-2 rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+                <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2">
+                  <CalendarClock className="w-4 h-4 text-emerald-500" />
+                  <h2 className="font-bold text-sm">{bn ? 'আসন্ন ডিউটি রোস্টার' : 'Upcoming roster'}</h2>
+                </div>
+                <ul className="divide-y divide-slate-200/80 dark:divide-slate-800">
+                  {data.days.map((d) => {
+                    const email = d.kind === 'assigned' ? d.duty?.assignedUserEmail : d.suggestion?.email;
+                    const name = d.kind === 'assigned' ? d.duty?.assignedUserName || '' : nameOf(email);
+                    const avatar = d.kind === 'assigned' ? d.duty?.assignedUserAvatar : memberByEmail.get(email || '')?.avatar;
+                    const isMine = !!email && email === me;
+                    const isToday = d.date === data.today;
+                    return (
+                      <li key={d.date} className={`px-4 py-3 ${isMine ? 'bg-emerald-500/5' : ''}`}>
+                        <div className="flex flex-wrap items-center gap-3">
+                          <div className={`w-14 text-center rounded-xl py-1 border shrink-0 ${isToday ? 'bg-amber-500 text-slate-950 border-amber-500' : 'border-slate-200 dark:border-slate-700'}`}>
+                            <p className="text-[10px] font-bold uppercase">{isToday ? (bn ? 'আজ' : 'Today') : bn ? WEEKDAYS_BN[d.weekday] : WEEKDAYS_EN[d.weekday]}</p>
+                            <p className="text-xs font-mono font-bold">{prettyDate(d.date)}</p>
+                          </div>
+
+                          {d.kind === 'open' ? (
+                            <p className="flex-1 text-xs text-slate-500">{bn ? 'কোনো উপযুক্ত মেম্বার নেই' : 'No eligible member'}</p>
+                          ) : (
+                            <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                              <img src={avatarFor(name, avatar)} alt={name} className={`w-9 h-9 rounded-xl object-cover ${d.kind === 'suggested' ? 'opacity-70 ring-2 ring-dashed ring-amber-500/50' : 'ring-2 ring-emerald-500/40'}`} />
+                              <div className="min-w-0">
+                                <p className="font-bold text-sm truncate">
+                                  {name} {isMine && <span className="text-[10px] text-emerald-600 dark:text-emerald-400">({bn ? 'আপনি' : 'you'})</span>}
+                                </p>
+                                {d.kind === 'assigned' ? (
+                                  <p className="text-[11px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                                    <UserCheck className="w-3 h-3" /> {bn ? 'কনফার্মড' : 'Confirmed'}
+                                    {d.duty?.assignedByName && <span className="text-slate-500 truncate">· {d.duty.assignedByName}</span>}
+                                  </p>
+                                ) : (
+                                  <p className="text-[11px] text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                                    <Clock className="w-3 h-3" />
+                                    {d.suggestion?.source === 'admin'
+                                      ? `${bn ? 'অ্যাডমিন সাজেশন' : 'Admin suggestion'}${d.suggestion.pinnedByName ? ` · ${d.suggestion.pinnedByName}` : ''}`
+                                      : bn ? 'অটো সাজেশন — গ্রহণের অপেক্ষায়' : 'Auto suggestion — awaiting acceptance'}
+                                  </p>
+                                )}
+                                {data.canManage && d.declinedEmails.length > 0 && (
+                                  <p className="text-[10px] text-rose-500 truncate">
+                                    {bn ? 'না করেছেন: ' : 'Declined: '}{d.declinedEmails.map(nameOf).join(', ')}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {isMine && d.kind === 'suggested' && (
+                              <>
+                                <button disabled={!!busy} onClick={() => act('accept', d.date)} className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold disabled:opacity-50">
+                                  {bn ? 'গ্রহণ' : 'Accept'}
+                                </button>
+                                <button disabled={!!busy} onClick={() => act('decline', d.date)} className="px-2.5 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-800 text-[11px] font-bold disabled:opacity-50">
+                                  {bn ? 'না' : 'Decline'}
+                                </button>
+                              </>
+                            )}
+                            {data.canManage && (
+                              <button
+                                onClick={() => {
+                                  setEditing(editing === d.date ? null : d.date);
+                                  setPickEmail(email || '');
+                                }}
+                                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                                title={bn ? 'পরিবর্তন' : 'Change'}
+                              >
+                                <UserCog className="w-4 h-4 text-amber-500" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {data.canManage && editing === d.date && (
+                          <div className="mt-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center gap-2">
+                            <LuxurySelect
+                              value={pickEmail}
+                              onChange={setPickEmail}
+                              options={memberOptions}
+                              placeholder={bn ? 'মেম্বার নির্বাচন করুন' : 'Select member'}
+                              searchable
+                              className="flex-1"
+                            />
+                            <div className="flex flex-wrap gap-1.5">
+                              {d.kind !== 'assigned' && (
+                                <button
+                                  disabled={!pickEmail || !!busy}
+                                  onClick={() => act('suggest', d.date, { email: pickEmail })}
+                                  className="px-3 py-2 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-xs font-bold disabled:opacity-50"
+                                  title={bn ? 'মেম্বারকে গ্রহণ করতে হবে' : 'Member still has to accept'}
+                                >
+                                  {bn ? 'সাজেস্ট' : 'Suggest'}
+                                </button>
+                              )}
+                              <button
+                                disabled={!pickEmail || !!busy}
+                                onClick={() => act('assign', d.date, { email: pickEmail })}
+                                className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold disabled:opacity-50"
+                                title={bn ? 'সরাসরি অ্যাসাইন — অটো গ্রহণ' : 'Assign directly — auto accepted'}
+                              >
+                                {bn ? 'অ্যাসাইন' : 'Assign'}
+                              </button>
+                              {d.kind !== 'assigned' && (d.suggestion?.source === 'admin' || d.declinedEmails.length > 0) && (
+                                <button
+                                  disabled={!!busy}
+                                  onClick={() => act('reset', d.date)}
+                                  className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold flex items-center gap-1 disabled:opacity-50"
+                                  title={bn ? 'অটো সাজেশনে ফেরত' : 'Back to auto suggestion'}
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" /> {bn ? 'রিসেট' : 'Reset'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+
+              <div className="space-y-6">
+                {/* Serial queue */}
+                <section className="rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+                  <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2">
+                    <ListOrdered className="w-4 h-4 text-amber-500" />
+                    <h2 className="font-bold text-sm">{bn ? 'সবার সিরিয়াল' : 'Rotation serial'}</h2>
+                  </div>
+                  <ol className="divide-y divide-slate-200/80 dark:divide-slate-800">
+                    {data.queue.map((q) => {
+                      const m = memberByEmail.get(q.email);
+                      const name = m?.name || q.email;
+                      return (
+                        <li key={q.email} className={`px-4 py-2.5 flex items-center gap-3 ${q.email === me ? 'bg-emerald-500/10' : ''}`}>
+                          <span className="w-7 text-center font-mono font-black text-sm text-emerald-600 dark:text-emerald-400">{q.serial}</span>
+                          <img src={avatarFor(name, m?.avatar)} alt={name} className="w-8 h-8 rounded-lg object-cover" />
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs font-bold truncate">{name}{q.email === me && ` (${bn ? 'আপনি' : 'you'})`}</p>
+                            <p className="text-[10px] text-slate-500">
+                              {bn ? 'ডিউটি' : 'Duties'}: {q.dutyCount}
+                              {q.lastDutyDate && ` · ${bn ? 'শেষ' : 'last'} ${prettyDate(q.lastDutyDate)}`}
+                            </p>
+                          </div>
+                          <span className={`text-[10px] font-mono font-bold ${q.nextKind === 'assigned' ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                            {q.nextDate ? prettyDate(q.nextDate) : '—'}
+                          </span>
+                        </li>
+                      );
+                    })}
+                    {data.queue.length === 0 && <li className="px-4 py-6 text-center text-xs text-slate-500">{bn ? 'রোটেশনে কেউ নেই' : 'Nobody in rotation'}</li>}
+                  </ol>
+                </section>
+
+                {/* History */}
+                <section className="rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+                  <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2">
+                    <History className="w-4 h-4 text-sky-500" />
+                    <h2 className="font-bold text-sm">{bn ? 'আগের ডিউটি' : 'Recent duty history'}</h2>
+                  </div>
+                  <ul className="divide-y divide-slate-200/80 dark:divide-slate-800 max-h-80 overflow-y-auto">
+                    {data.history.map((h) => (
+                      <li key={h.date} className="px-4 py-2 flex items-center justify-between text-xs">
+                        <span className="font-mono text-slate-500">{h.date}</span>
+                        <span className="font-semibold truncate ml-2">{h.assignedUserName}</span>
+                      </li>
+                    ))}
+                    {data.history.length === 0 && <li className="px-4 py-6 text-center text-xs text-slate-500">{bn ? 'কোনো রেকর্ড নেই' : 'No history yet'}</li>}
+                  </ul>
+                </section>
+
+                <p className="text-[11px] text-slate-500 leading-relaxed px-1">
+                  {bn
+                    ? 'অ্যালগরিদম: যার ডিউটি সবচেয়ে কম তাকে আগে, সমান হলে যে সবচেয়ে বেশি দিন ধরে ডিউটি পাননি। কেউ পরপর দুই দিন পাবে না। নতুন মেম্বার বর্তমান সর্বনিম্ন লেভেল থেকে শুরু করবেন। কেউ না করলে পরের জনকে সাজেস্ট করা হবে।'
+                    : 'Algorithm: fewest duties first; ties go to whoever has waited longest. Nobody gets two working days in a row. New members join at the current lowest level. A decline moves the date to the next fair member.'}
+                </p>
+              </div>
+            </div>
+          </>
+        ) : null}
+      </main>
+
+      {/* Admin settings */}
+      {showSettings && data?.canManage && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={() => setShowSettings(false)}>
+          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+            <h3 className="font-bold flex items-center gap-2"><Crown className="w-4 h-4 text-amber-500" />{bn ? 'রোস্টার সেটিংস' : 'Roster settings'}</h3>
+            <div>
+              <p className="text-xs font-bold text-slate-500 mb-2">{bn ? 'কাজের দিন' : 'Working days'}</p>
+              <div className="flex flex-wrap gap-1.5">
+                {WEEKDAYS_EN.map((w, i) => {
+                  const on = draftDays.includes(i);
+                  return (
+                    <button
+                      key={w}
+                      onClick={() => setDraftDays(on ? draftDays.filter((x) => x !== i) : [...draftDays, i].sort())}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${on ? 'bg-emerald-600 text-white border-emerald-600' : 'border-slate-300 dark:border-slate-700'}`}
+                    >
+                      {bn ? WEEKDAYS_BN[i] : w}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div>
+              <p className="text-xs font-bold text-slate-500 mb-2">{bn ? 'রোটেশনে কারা থাকবেন' : 'Members in rotation'}</p>
+              <div className="space-y-1 max-h-72 overflow-y-auto">
+                {data.members.map((m) => {
+                  const inRot = !draftExcluded.includes(m.email);
+                  return (
+                    <label key={m.email} className="flex items-center gap-2 p-2 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer text-xs">
+                      <input
+                        type="checkbox"
+                        checked={inRot}
+                        onChange={() => setDraftExcluded(inRot ? [...draftExcluded, m.email] : draftExcluded.filter((e) => e !== m.email))}
+                      />
+                      <span className="font-semibold">{m.name}</span>
+                      <span className="text-slate-500 truncate">{m.department}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button onClick={() => setShowSettings(false)} className="px-4 py-2 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700">
+                {bn ? 'বাতিল' : 'Cancel'}
+              </button>
+              <button
+                disabled={!!busy || draftDays.length === 0}
+                onClick={saveSettings}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50"
+              >
+                {bn ? 'সেভ' : 'Save'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function RosterPage() {
+  return (
+    <AuthGuard>
+      <RosterPageContent />
+    </AuthGuard>
+  );
+}
