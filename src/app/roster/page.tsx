@@ -30,6 +30,7 @@ import {
   CalendarOff,
   Plane,
   AlertTriangle,
+  Download,
 } from 'lucide-react';
 
 type DayKind = 'assigned' | 'suggested' | 'open';
@@ -127,6 +128,40 @@ function RosterPageContent() {
   const { user } = useAuth();
   const { language } = useLanguage();
   const { toast } = useToast();
+
+  const downloadHistory = async () => {
+    if (exportFrom && exportTo && exportFrom > exportTo) {
+      toast.error(bn ? '"থেকে" তারিখ "পর্যন্ত" তারিখের আগে হতে হবে।' : '"From" must be on or before "To".');
+      return;
+    }
+    setExporting(true);
+    try {
+      const qs = new URLSearchParams();
+      if (exportFrom) qs.set('from', exportFrom);
+      if (exportTo) qs.set('to', exportTo);
+      const res = await fetch(`/api/roster/history?${qs.toString()}`, { cache: 'no-store' });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j.error || 'Download failed');
+      }
+      const blob = await res.blob();
+      const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || 'duty-history.csv';
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success(bn ? 'ডিউটি হিস্টরি ডাউনলোড হয়েছে' : 'Duty history downloaded');
+      setExportOpen(false);
+    } catch (e: any) {
+      toast.error(e?.message || 'Download failed');
+    } finally {
+      setExporting(false);
+    }
+  };
   const bn = language === 'bn';
 
   const [data, setData] = useState<RosterData | null>(() => normalizeRoster(getClientCache<RosterData>(CACHE_KEY)));
@@ -134,6 +169,10 @@ function RosterPageContent() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null); // `${action}:${date}`
   const [editing, setEditing] = useState<string | null>(null); // date being edited by admin
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportFrom, setExportFrom] = useState('');
+  const [exportTo, setExportTo] = useState('');
+  const [exporting, setExporting] = useState(false);
   const [pickEmail, setPickEmail] = useState('');
   const [showSettings, setShowSettings] = useState(false);
   const [draftDays, setDraftDays] = useState<number[]>([]);
@@ -585,7 +624,57 @@ function RosterPageContent() {
                   <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2">
                     <History className="w-4 h-4 text-sky-500" />
                     <h2 className="font-bold text-sm">{bn ? 'আগের ডিউটি' : 'Recent duty history'}</h2>
+                    <button
+                      type="button"
+                      onClick={() => setExportOpen((v) => !v)}
+                      aria-expanded={exportOpen}
+                      className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 px-2.5 py-1 text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:bg-sky-500/10 transition-colors"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      {bn ? 'ডাউনলোড' : 'Download'}
+                    </button>
                   </div>
+                  {exportOpen && (
+                    <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/40 space-y-2">
+                      <p className="text-[11px] text-slate-500">
+                        {bn
+                          ? 'পুরো হিস্টরি CSV ফাইলে (Excel / Google Sheets এ খোলা যাবে)। তারিখ ফাঁকা রাখলে সব রেকর্ড আসবে।'
+                          : 'Full history as a CSV file (opens in Excel / Google Sheets). Leave the dates empty for all records.'}
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="text-[11px] text-slate-500 space-y-1">
+                          <span className="block">{bn ? 'থেকে' : 'From'}</span>
+                          <input
+                            type="date"
+                            value={exportFrom}
+                            max={exportTo || data.today}
+                            onChange={(e) => setExportFrom(e.target.value)}
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-800 dark:text-slate-100"
+                          />
+                        </label>
+                        <label className="text-[11px] text-slate-500 space-y-1">
+                          <span className="block">{bn ? 'পর্যন্ত' : 'To'}</span>
+                          <input
+                            type="date"
+                            value={exportTo}
+                            min={exportFrom || undefined}
+                            max={data.today}
+                            onChange={(e) => setExportTo(e.target.value)}
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-800 dark:text-slate-100"
+                          />
+                        </label>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={downloadHistory}
+                        disabled={exporting}
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-60 px-3 py-1.5 text-xs font-semibold text-white transition-colors"
+                      >
+                        {exporting ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                        {exporting ? (bn ? 'তৈরি হচ্ছে…' : 'Preparing…') : bn ? 'CSV ডাউনলোড করুন' : 'Download CSV'}
+                      </button>
+                    </div>
+                  )}
                   <ul className="divide-y divide-slate-200/80 dark:divide-slate-800 max-h-80 overflow-y-auto">
                     {data.history.map((h) => (
                       <li key={h.date} className="px-4 py-2 flex items-center justify-between text-xs">
