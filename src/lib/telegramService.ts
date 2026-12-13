@@ -435,6 +435,60 @@ export async function sendMorningOrderReminder(
   return { sentCount, errors };
 }
 
+/** "⏭️ Next duty (Mon, 15 Dec): Name" — the member on the next working day, from the duty roster. */
+async function nextDutyLine(): Promise<string | null> {
+  try {
+    const { getNextDutyAfterToday } = await import('./rosterService');
+    const n = await getNextDutyAfterToday();
+    if (!n) return null;
+    const day = new Date(`${n.date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+    return `⏭️ <b>Next duty</b> (${escapeHtml(day)}): <b>${escapeHtml(n.name)}</b>${n.confirmed ? '' : ' <i>(by roster serial)</i>'}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Posts a roster change (a duty that was not completed, and the updated order) to every active group. */
+export async function announceRosterChangeOnTelegram(input: {
+  missedName: string;
+  missedDate: string;
+  againDate: string;
+  upcoming: string[];
+}): Promise<number> {
+  const settings = await getTelegramSettings();
+  if (!settings.botEnabled || !settings.dutyAlertEnabled) return 0;
+  const activeGroups = (settings.groups || []).filter((g) => g.enabled && g.chatId.trim());
+  if (!activeGroups.length) return 0;
+  const website = (settings.websiteUrl || DEFAULT_WEBSITE_URL).replace(/\/+$/, '');
+  const text = [
+    `🔄 <b>DUTY ROSTER UPDATED</b>`,
+    ``,
+    `<b>${escapeHtml(input.missedName)}</b>'s duty on ${escapeHtml(input.missedDate)} was not marked completed,`,
+    input.againDate
+      ? `so ${escapeHtml(input.missedName)} keeps the serial and is on duty again <b>${escapeHtml(input.againDate)}</b>.`
+      : `so ${escapeHtml(input.missedName)} keeps the serial and goes on the next available day.`,
+    `Everyone after moves one day later.`,
+    ``,
+    `<b>Updated order</b>`,
+    ...input.upcoming.map((l, i) => `${i + 1}. ${escapeHtml(l)}`),
+    ``,
+    `🔗 <a href="${escapeHtml(website)}/roster">View duty roster</a>`,
+  ].join('\n');
+
+  let sent = 0;
+  for (const grp of activeGroups) {
+    const r = await sendTelegramTextMessage(settings.botToken, grp.chatId.trim(), text);
+    await appendTelegramLog({
+      type: 'duty',
+      status: r.ok ? 'success' : 'error',
+      groupId: r.migratedTo || grp.chatId,
+      message: r.ok ? `Roster update sent (${input.missedName} missed ${input.missedDate})` : `${grp.label || grp.chatId}: ${r.error || 'Failed'}`,
+    });
+    if (r.ok) sent++;
+  }
+  return sent;
+}
+
 export async function sendTelegramDutyNotification(
   duty: DailyDutyAssignment,
   isTest = false
@@ -461,8 +515,9 @@ export async function sendTelegramDutyNotification(
       ? duty.date
       : d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
   })();
+  const nextLine = await nextDutyLine();
   const assignment = autoAssigned
-    ? 'Automatically assigned by the duty roster (fair rotation)'
+    ? 'Automatically assigned by the duty roster (serial rotation)'
     : `Assigned by ${escapeHtml(duty.assignedByName || 'Administrator')}`;
 
   const text = [
@@ -483,6 +538,7 @@ export async function sendTelegramDutyNotification(
     ``,
     `${escapeHtml(duty.assignedUserName)}, thank you for taking care of the team today. 🙏`,
     `Everyone else — please keep your payment ready and place your order before the cutoff.`,
+    nextLine ? `\n${nextLine}` : null,
     ``,
     `🔗 <a href="${escapeHtml(website)}/roster">View duty roster</a>  •  <a href="${escapeHtml(website)}">Open portal</a>`,
   ]
@@ -564,6 +620,7 @@ export async function sendOrderClosedAndTableReport(
   if (itemSummary.rows.length > MAX_CAPTION_ITEMS) {
     itemLines.push(`• <i>+${itemSummary.rows.length - MAX_CAPTION_ITEMS} more items (see table)</i>`);
   }
+  const nextLine = isTest ? null : await nextDutyLine();
   const itemBlock =
     itemLines.length > 0
       ? [``, `🥟 <b>Item-wise Count (${itemSummary.totalPieces} pcs total):</b>`, ...itemLines]
@@ -578,6 +635,7 @@ export async function sendOrderClosedAndTableReport(
     `• Total Collected: <b>Tk ${totalPaid.toFixed(2)}</b> (${collRate.toFixed(0)}%)`,
     totalDue > 0 ? `• Outstanding Due: <b>Tk ${totalDue.toFixed(2)}</b>` : `• Status: <b>All Accounts Settled</b>`,
     ...itemBlock,
+    ...(nextLine ? [``, nextLine] : []),
     ``,
     `👇 <i>Complete Master Order Table attached below</i>`,
   ].join('\n');

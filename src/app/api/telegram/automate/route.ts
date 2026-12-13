@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { checkAndRunTelegramAutomations } from '@/lib/telegramService';
 import { pushTodayDutyIfDue, pushCompleteReminderIfDue } from '@/lib/dutyPush';
-import { autoAssignTodayFromRoster } from '@/lib/rosterService';
+import { autoAssignTodayFromRoster, runDailyRosterSync } from '@/lib/rosterService';
 import { markChanged } from '@/lib/liveSyncServer';
 
 export const dynamic = 'force-dynamic';
@@ -17,6 +17,8 @@ async function runAutomationsOnce() {
   if (!inFlightAuto) {
     inFlightAuto = (async () => {
       // 1) confirm today's roster suggestion at the duty time, 2) push the member, 3) Telegram + other automations
+      // 0) once a day: missed duty -> member + Telegram group told, everyone whose date moved is notified
+      const rosterSync = await runDailyRosterSync();
       const rosterResult = await autoAssignTodayFromRoster();
       if (rosterResult?.startsWith('roster_auto_assigned')) await markChanged('duty').catch(() => {});
       const pushResult = await pushTodayDutyIfDue();
@@ -28,6 +30,7 @@ async function runAutomationsOnce() {
         push: pushResult,
         completeReminder,
         roster: rosterResult,
+        rosterSync,
         timestamp: new Date().toISOString(),
       };
       lastAutoResult = payload;

@@ -16,6 +16,7 @@ import {
   addLeave,
   removeLeave,
   setDutyCompleted,
+  syncRosterChangesSoon,
   RosterError,
 } from '@/lib/rosterService';
 
@@ -202,6 +203,8 @@ export async function POST(request: Request) {
         return NextResponse.json({ success: false, error: 'Unknown action' }, { status: 400 });
     }
     await markChanged('duty');
+    // Anyone whose duty date moved because of this change gets a notification
+    syncRosterChangesSoon();
     return NextResponse.json({ success: true, message, ...(warning ? { warning } : {}) });
   } catch (error) {
     return fail(error);

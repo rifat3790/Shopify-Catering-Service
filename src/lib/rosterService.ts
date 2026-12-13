@@ -504,3 +504,175 @@ export async function autoAssignTodayFromRoster(): Promise<string | null> {
     return null;
   }
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// Automatic roster-change notifications
+// ---------------------------------------------------------------------------------------------------------
+
+const SNAPSHOT_KEY = 'roster_snapshot';
+/** Daily check (missed duty -> group announcement + shifted dates) runs at the first scheduler run after this. */
+export const ROSTER_DAILY_SYNC_MINUTES = 7 * 60; // 07:00 BDT, before the duty alert / auto-assignment
+
+const shortDay = (date: string) =>
+  new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+interface RosterSnapshot {
+  sig: string; // JSON of `next`, used for compare-and-swap so parallel runs never notify twice
+  next: Record<string, string>; // email -> next duty date
+  dailyDate?: string; // last day the daily check ran
+}
+
+function nameFor(state: RosterState, email: string) {
+  return state.members.find((m) => m.email === email)?.name || email.split('@')[0];
+}
+
+/** The member on the next working day after today (confirmed or scheduled), for announcements. */
+export async function getNextDutyAfterToday(): Promise<{ date: string; name: string; confirmed: boolean } | null> {
+  try {
+    const state = await loadRosterState();
+    const d = state.result.days.find((x) => x.date > state.result.today && x.kind !== 'open');
+    if (!d) return null;
+    if (d.kind === 'assigned' && d.duty) return { date: d.date, name: d.duty.assignedUserName, confirmed: true };
+    if (d.suggestion) return { date: d.date, name: nameFor(state, d.suggestion.email), confirmed: false };
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function nextDatesOf(state: RosterState): Record<string, string> {
+  const next: Record<string, string> = {};
+  for (const q of state.result.queue) if (q.nextDate) next[q.email] = q.nextDate;
+  return next;
+}
+
+/**
+ * Compares everyone's next duty date with the last saved roster and pushes each member whose date moved
+ * (e.g. someone missed a duty and goes again, so everyone after them shifts by a day). The first run only
+ * saves the roster. Saved with compare-and-swap, so overlapping runs never send the same change twice.
+ */
+export async function syncRosterChanges(opts: { daily?: boolean } = {}): Promise<number> {
+  const conn = await connectToDatabase();
+  if (!conn || !Setting) return 0;
+  const state = await loadRosterState();
+  const today = state.result.today;
+  const next = nextDatesOf(state);
+  const sig = JSON.stringify(next);
+
+  const doc: any = await Setting.findOne({ key: SNAPSHOT_KEY }).lean();
+  const prev: RosterSnapshot | null = doc?.value || null;
+  const value: RosterSnapshot = { sig, next, dailyDate: opts.daily ? today : prev?.dailyDate };
+
+  if (!prev) {
+    await Setting.updateOne({ key: SNAPSHOT_KEY }, { $setOnInsert: { value } }, { upsert: true }).catch(() => null);
+    return 0;
+  }
+  if (prev.sig === sig && !opts.daily) return 0;
+
+  const swapped = await Setting.updateOne({ key: SNAPSHOT_KEY, 'value.sig': prev.sig }, { $set: { value } });
+  if (!swapped.modifiedCount) return 0; // another run already handled this change
+
+  const moved = Object.entries(next).filter(([email, date]) => {
+    const was = prev.next?.[email];
+    return was && was !== date && was >= today && date >= today;
+  });
+  for (const [email, date] of moved) {
+    const was = prev.next[email];
+    const later = date > was;
+    await sendPush(
+      { emails: [email] },
+      {
+        title: `📋 Roster updated: your duty is now ${shortDay(date)}`,
+        body: [
+          `Your catering duty moved from ${shortDay(was)} to ${shortDay(date)}${later ? ' because the line shifted.' : '.'}`,
+          `আপনার ক্যাটারিং ডিউটি ${shortDay(was)} থেকে ${shortDay(date)}-এ সরানো হয়েছে।`,
+        ].join('\n'),
+        url: '/roster',
+        tag: `sc-roster-moved-${email}`,
+        priority: 'high',
+      }
+    ).catch((e) => console.warn('Roster change push skipped:', e));
+  }
+  return moved.length;
+}
+
+/** Fire-and-forget sync after a roster change made on the website. */
+export function syncRosterChangesSoon() {
+  runAfterResponse(() => syncRosterChanges().then(() => undefined).catch((e) => console.warn('Roster sync skipped:', e)));
+}
+
+/**
+ * Scheduler step, once a day at ROSTER_DAILY_SYNC_MINUTES: if the last duty was not marked completed,
+ * that member is told they go again (push) and the Telegram group gets the updated order; then everyone
+ * whose date moved is notified.
+ */
+export async function runDailyRosterSync(): Promise<string | null> {
+  try {
+    const { todayStr, totalMinutes } = getBangladeshTimeInfo();
+    const conn = await connectToDatabase();
+    if (!conn || !Setting) return null;
+    const doc: any = await Setting.findOne({ key: SNAPSHOT_KEY }).lean();
+    if (!doc) {
+      // First run ever: save the current roster right away so the next change can be detected
+      await syncRosterChanges();
+      return 'roster_snapshot_created';
+    }
+    if (totalMinutes < ROSTER_DAILY_SYNC_MINUTES) return null;
+    if (doc.value?.dailyDate === todayStr) return null;
+
+    // Claim today's run first so parallel scheduler calls do it once
+    const claim = doc
+      ? await Setting.updateOne({ key: SNAPSHOT_KEY, 'value.dailyDate': { $ne: todayStr } }, { $set: { 'value.dailyDate': todayStr } })
+      : null;
+    if (doc && !claim?.modifiedCount) return null;
+
+    const state = await loadRosterState();
+    const lastDuty = state.duties
+      .filter((d) => d.date < todayStr)
+      .sort((a, b) => b.date.localeCompare(a.date))[0];
+    const missed = lastDuty && lastDuty.date >= STRICT_ROTATION_START && !isDutyDone(lastDuty) ? lastDuty : null;
+
+    if (missed) {
+      const email = norm(missed.assignedUserEmail);
+      const nextDate = state.result.queue.find((q) => q.email === email)?.nextDate;
+      await sendPush(
+        { emails: [email] },
+        {
+          title: '⚠️ Your duty was not marked completed',
+          body: [
+            `${shortDay(missed.date)}: duty not completed, so you keep your place at the front of the line.`,
+            nextDate ? `You are on duty again on ${shortDay(nextDate)}.` : '',
+            `${shortDay(missed.date)} এর ডিউটি সম্পন্ন হয়নি — ${nextDate ? `${shortDay(nextDate)} আবার আপনার ডিউটি।` : 'পরের উপলব্ধ দিনে আবার আপনার ডিউটি।'}`,
+            'If you did it, open the roster and press "Completed".',
+          ]
+            .filter(Boolean)
+            .join('\n'),
+          url: '/roster',
+          tag: `sc-duty-missed-${missed.date}`,
+          priority: 'urgent',
+        }
+      ).catch((e) => console.warn('Missed-duty push skipped:', e));
+
+      const upcoming = state.result.days
+        .filter((d) => d.kind !== 'open')
+        .slice(0, 5)
+        .map((d) => {
+          const who = d.kind === 'assigned' ? d.duty!.assignedUserName : nameFor(state, d.suggestion!.email);
+          return `${d.date === todayStr ? 'Today' : shortDay(d.date)}: ${who}`;
+        });
+      const { announceRosterChangeOnTelegram } = await import('./telegramService');
+      await announceRosterChangeOnTelegram({
+        missedName: missed.assignedUserName,
+        missedDate: shortDay(missed.date),
+        againDate: nextDate ? (nextDate === todayStr ? 'today' : shortDay(nextDate)) : '',
+        upcoming,
+      }).catch((e) => console.warn('Telegram roster change skipped:', e));
+    }
+
+    const moved = await syncRosterChanges({ daily: true });
+    return missed ? `roster_missed_${missed.date}_moved_${moved}` : `roster_daily_sync_moved_${moved}`;
+  } catch (e) {
+    console.warn('runDailyRosterSync error:', e);
+    return null;
+  }
+}
