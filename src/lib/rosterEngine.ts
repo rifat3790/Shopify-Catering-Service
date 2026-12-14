@@ -286,30 +286,46 @@ export function buildRoster(input: {
     const free = (e: string) => !declined.includes(e) && !blocked.has(e);
     // 1) next in line among those who have not had their turn this round
     let pool = [...standing.entries()].filter(([e]) => free(e) && !appeared.has(e));
-    // 2) everyone still due is off / declined today -> swap with the nearest earlier scheduled member who
-    //    CAN work today and whose date the waiting member can take, so nobody gets a second turn
+    // 2) everyone still due is off / declined today -> the nearest earlier scheduled member who CAN work
+    //    today moves here, and everyone scheduled after them moves up one date, keeping their serial.
+    //    (Falls back to a plain swap if someone can't take their moved-up date.) Nobody gets a second turn.
     if (!pool.length) {
       const waiting = due.filter((e) => !free(e)).sort((a, b) => compareStanding([a, standing.get(a)!], [b, standing.get(b)!]));
-      let swapped = false;
+      const movable = (d: RosterDay) => d.kind === 'suggested' && d.suggestion?.source === 'auto' && d.date !== today;
+      const canTake = (e: string, d: RosterDay) => !unavailableReason(avail, e, d.date) && !d.declinedEmails.includes(e);
+      let moved = false;
       for (const x of waiting) {
-        for (let j = days.length - 1; j >= 0 && !swapped; j--) {
-          const d = days[j];
-          if (d.kind !== 'suggested' || d.suggestion?.source !== 'auto' || d.date === today) continue;
-          const p = d.suggestion.email;
-          if (!free(p) || unavailableReason(avail, x, d.date) || d.declinedEmails.includes(x)) continue;
-          d.suggestion = { email: x, source: 'auto' };
-          appeared.add(x);
-          const sx = standing.get(x)!;
-          sx.last = d.date;
-          sx.missed = '';
-          const sp = standing.get(p)!;
-          sp.last = date;
-          days.push({ date, weekday: weekdayOf(date), kind: 'suggested', suggestion: { email: p, source: 'auto' }, declinedEmails: declined, unavailable });
-          swapped = true;
+        for (const mode of ['shift', 'swap'] as const) {
+          for (let j = days.length - 1; j >= 0 && !moved; j--) {
+            const d = days[j];
+            if (!movable(d) || !free(d.suggestion!.email)) continue;
+            const p = d.suggestion!.email;
+            if (mode === 'shift') {
+              const later = days.slice(j + 1);
+              if (!later.every(movable)) continue;
+              const order = [...later.map((l) => l.suggestion!.email), x]; // same serial, one date earlier
+              const slots = [d, ...later];
+              if (!order.every((e, k) => canTake(e, slots[k]))) continue;
+              order.forEach((e, k) => {
+                slots[k].suggestion = { email: e, source: 'auto' };
+                standing.get(e)!.last = slots[k].date;
+              });
+            } else {
+              if (!canTake(x, d)) continue;
+              d.suggestion = { email: x, source: 'auto' };
+              standing.get(x)!.last = d.date;
+            }
+            standing.get(x)!.missed = '';
+            appeared.add(x);
+            standing.get(p)!.last = date;
+            days.push({ date, weekday: weekdayOf(date), kind: 'suggested', suggestion: { email: p, source: 'auto' }, declinedEmails: declined, unavailable });
+            moved = true;
+          }
+          if (moved) break;
         }
-        if (swapped) break;
+        if (moved) break;
       }
-      if (swapped) continue;
+      if (moved) continue;
     }
     // 3) no swap possible -> next in line among the rest (starts the next round early)
     if (!pool.length) pool = [...standing.entries()].filter(([e]) => free(e));
