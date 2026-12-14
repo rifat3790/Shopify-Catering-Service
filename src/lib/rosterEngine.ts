@@ -223,6 +223,16 @@ export function buildRoster(input: {
       s.missed = d.date; // not completed -> owed, back to the front
     }
   }
+  // An admin pin MOVES that member's turn to the pinned date (it never adds a second turn): until then
+  // they are not due, exactly like a confirmed future duty.
+  const validPinByDate = new Map<string, string>();
+  for (const p of input.plans) {
+    const e = norm(p.pinnedEmail);
+    if (!e || p.date <= today || dutyByDate.has(p.date) || !standing.has(e)) continue;
+    if ((p.declinedEmails || []).map(norm).includes(e) || unavailableReason(avail, e, p.date)) continue;
+    validPinByDate.set(p.date, e);
+    if (p.date > (reservedUntil.get(e) || '')) reservedUntil.set(e, p.date);
+  }
   // Newcomers (joined after the strict rotation began) go to the back of the line
   for (const s of standing.values()) {
     if (s.joined && s.joined > STRICT_ROTATION_START && s.joined > s.last) s.last = s.joined;
@@ -249,13 +259,19 @@ export function buildRoster(input: {
   for (let i = 0; i < MAX_HORIZON_DAYS * 3; i++) {
     const date = addDays(today, i);
     const duty = dutyByDate.get(date);
-    if (!working.has(weekdayOf(date)) && !duty) continue;
+    if (!working.has(weekdayOf(date)) && !duty && !validPinByDate.has(date)) continue;
 
     const due = [...standing.keys()].filter((e) => isDue(e, date));
-    // Round complete (or nobody left to wait for) -> stop. Today is always shown.
-    if (date !== today && !duty) {
-      if (!due.length) break;
-      if (due.every((e) => unavailableReason(avail, e, date) === 'leave')) break;
+    // Members whose turn is already fixed on a later date (confirmed duty / admin pin) and not shown yet
+    const waiting = [...standing.keys()].some((e) => !appeared.has(e) && !isDue(e, date));
+    // Round complete (or nobody left to wait for) -> stop. Today is always shown. If only members with a
+    // fixed later date remain, skip ahead to those dates instead of giving someone a second turn.
+    if (date !== today && !duty && !validPinByDate.has(date)) {
+      const roundDone = !due.length || due.every((e) => unavailableReason(avail, e, date) === 'leave');
+      if (roundDone) {
+        if (waiting) continue;
+        break;
+      }
     }
 
     const plan = planByDate.get(date);
