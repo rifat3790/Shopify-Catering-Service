@@ -315,6 +315,14 @@ export async function assignDirect(requester: Requester, date: string, email: st
   return duty;
 }
 
+/** Admin undoes one "Can't make it" / Skip: that member is back in line for the date. */
+export async function undoDecline(date: string, email: string) {
+  const conn = await connectToDatabase();
+  if (!conn || !RosterPlan) throw new DatabaseUnavailableError();
+  const r = await RosterPlan.updateOne({ date }, { $pull: { declinedEmails: norm(email) } });
+  if (!r.modifiedCount) throw new RosterError('That skip was not found (it may already be undone).', 404);
+}
+
 /** Admin resets a date back to the automatic suggestion (removes pin and declines). */
 export async function resetDate(date: string) {
   const conn = await connectToDatabase();

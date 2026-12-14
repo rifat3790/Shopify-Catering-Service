@@ -644,10 +644,26 @@ function RosterPageContent() {
                                   </p>
                                 )}
                                 {data.canManage && d.declinedEmails.length > 0 && (
-                                  <p className="text-[10px] text-rose-500 truncate mt-0.5">
-                                    {bn ? 'না করেছেন: ' : 'Declined: '}
-                                    {d.declinedEmails.map(nameOf).join(', ')}
-                                  </p>
+                                  <div className="flex flex-wrap items-center gap-1 mt-1">
+                                    <span className="text-[10px] font-bold text-rose-500">{bn ? 'স্কিপ করা:' : 'Skipped:'}</span>
+                                    {d.declinedEmails.map((e) => (
+                                      <span
+                                        key={e}
+                                        className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 pl-1.5 pr-0.5 py-0.5 text-[10px] font-semibold text-rose-600 dark:text-rose-300"
+                                      >
+                                        {nameOf(e)}
+                                        <button
+                                          type="button"
+                                          disabled={!!busy}
+                                          onClick={() => act('undecline', d.date, { email: e })}
+                                          title={bn ? 'স্কিপ বাতিল করুন' : 'Undo skip'}
+                                          className="rounded px-1 font-bold text-rose-700 hover:bg-rose-500/20 dark:text-rose-200 disabled:opacity-50"
+                                        >
+                                          {bn ? 'আনডু' : 'Undo'}
+                                        </button>
+                                      </span>
+                                    ))}
+                                  </div>
                                 )}
                               </div>
                             </div>

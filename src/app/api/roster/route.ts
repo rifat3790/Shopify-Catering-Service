@@ -11,6 +11,7 @@ import {
   pinSuggestion,
   assignDirect,
   resetDate,
+  undoDecline,
   saveRosterConfig,
   setOffDays,
   addLeave,
@@ -131,7 +132,7 @@ export async function POST(request: Request) {
   const date = body?.date;
   const email = typeof body?.email === 'string' ? body.email.toLowerCase().trim() : '';
 
-  const adminOnly = ['suggest', 'assign', 'reset', 'config', 'offdays', 'leave_add', 'leave_remove'];
+  const adminOnly = ['suggest', 'assign', 'reset', 'undecline', 'config', 'offdays', 'leave_add', 'leave_remove'];
   const dateless = ['config', 'offdays', 'leave_add', 'leave_remove'];
   if (adminOnly.includes(action) && !isAdminRole(auth)) {
     return NextResponse.json({ success: false, error: 'Admin access required.' }, { status: 403 });
@@ -139,7 +140,7 @@ export async function POST(request: Request) {
   if (!dateless.includes(action) && !isIsoDate(date)) {
     return NextResponse.json({ success: false, error: 'A valid date (YYYY-MM-DD) is required' }, { status: 400 });
   }
-  if (['suggest', 'assign', 'offdays', 'leave_add', 'leave_remove'].includes(action) && !email) {
+  if (['suggest', 'assign', 'undecline', 'offdays', 'leave_add', 'leave_remove'].includes(action) && !email) {
     return NextResponse.json({ success: false, error: 'Select a member' }, { status: 400 });
   }
 
@@ -174,6 +175,10 @@ export async function POST(request: Request) {
             : `Duty for ${duty.date} marked not completed — ${duty.assignedUserName} goes again on the next available day`;
         break;
       }
+      case 'undecline':
+        await undoDecline(date, email);
+        message = 'Skip undone — the member is back in line for this date';
+        break;
       case 'reset':
         await resetDate(date);
         message = 'Date reset to the automatic suggestion';
