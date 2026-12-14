@@ -279,7 +279,32 @@ export function buildRoster(input: {
     const free = (e: string) => !declined.includes(e) && !blocked.has(e);
     // 1) next in line among those who have not had their turn this round
     let pool = [...standing.entries()].filter(([e]) => free(e) && !appeared.has(e));
-    // 2) everyone still due is off / declined today -> next in line among the rest
+    // 2) everyone still due is off / declined today -> swap with the nearest earlier scheduled member who
+    //    CAN work today and whose date the waiting member can take, so nobody gets a second turn
+    if (!pool.length) {
+      const waiting = due.filter((e) => !free(e)).sort((a, b) => compareStanding([a, standing.get(a)!], [b, standing.get(b)!]));
+      let swapped = false;
+      for (const x of waiting) {
+        for (let j = days.length - 1; j >= 0 && !swapped; j--) {
+          const d = days[j];
+          if (d.kind !== 'suggested' || d.suggestion?.source !== 'auto' || d.date === today) continue;
+          const p = d.suggestion.email;
+          if (!free(p) || unavailableReason(avail, x, d.date) || d.declinedEmails.includes(x)) continue;
+          d.suggestion = { email: x, source: 'auto' };
+          appeared.add(x);
+          const sx = standing.get(x)!;
+          sx.last = d.date;
+          sx.missed = '';
+          const sp = standing.get(p)!;
+          sp.last = date;
+          days.push({ date, weekday: weekdayOf(date), kind: 'suggested', suggestion: { email: p, source: 'auto' }, declinedEmails: declined, unavailable });
+          swapped = true;
+        }
+        if (swapped) break;
+      }
+      if (swapped) continue;
+    }
+    // 3) no swap possible -> next in line among the rest (starts the next round early)
     if (!pool.length) pool = [...standing.entries()].filter(([e]) => free(e));
     pool.sort(compareStanding);
     if (pool.length) {
