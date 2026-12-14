@@ -167,6 +167,13 @@ export const STRICT_ROTATION_START = '2026-12-13';
 export const isDutyDone = (d: { date: string; status?: string }) =>
   d.status === 'completed' || d.date < STRICT_ROTATION_START;
 
+/**
+ * Whether a duty is shown in history / counted in totals: completed on or after STRICT_ROTATION_START.
+ * Older duties are hidden, but still decide the order of members who have not served since then.
+ */
+export const isCountedDuty = (d: { date: string; status?: string }) =>
+  d.date >= STRICT_ROTATION_START && d.status === 'completed';
+
 interface Standing {
   realCount: number;
   last: string; // queue key: most recent completed duty (or join date for newcomers); '' = never -> front
@@ -214,7 +221,7 @@ export function buildRoster(input: {
     if (!s) continue;
     if (d.date >= today) continue; // today / future: not finished yet, handled in the walk below
     if (isDutyDone(d)) {
-      s.realCount++;
+      if (isCountedDuty(d)) s.realCount++;
       if (d.date > s.last) s.last = d.date;
       s.missed = ''; // a later completed duty settles any earlier miss
     } else if (!s.missed) {
@@ -232,7 +239,7 @@ export function buildRoster(input: {
   }
   // Today's completed duty counts in the totals shown
   const todayDuty = dutyByDate.get(today);
-  if (todayDuty && isDutyDone(todayDuty)) {
+  if (todayDuty && isCountedDuty(todayDuty)) {
     const s = standing.get(norm(todayDuty.assignedUserEmail));
     if (s) s.realCount++;
   }

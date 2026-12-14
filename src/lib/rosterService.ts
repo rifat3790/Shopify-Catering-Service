@@ -25,6 +25,7 @@ import {
   addDays,
   isIsoDate,
   isDutyDone,
+  isCountedDuty,
   STRICT_ROTATION_START,
   WEEKDAY_NAMES,
   RosterAvailabilityEntry,
@@ -133,7 +134,7 @@ export async function loadRosterState(): Promise<RosterState> {
 
   // Only completed duties are history; past duties never completed are listed separately
   const history = duties
-    .filter((d) => d.date <= todayStr && isDutyDone(d))
+    .filter((d) => d.date <= todayStr && isCountedDuty(d)) // history starts at STRICT_ROTATION_START
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, 30);
   const unfinished = duties

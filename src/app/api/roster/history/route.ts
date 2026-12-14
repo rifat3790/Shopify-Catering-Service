@@ -3,7 +3,7 @@ import { requireUser, isAdminRole } from '@/lib/serverAuth';
 import { DatabaseUnavailableError } from '@/lib/mongodb';
 import { getAllDailyDuties } from '@/lib/dataStore';
 import { getBangladeshTimeInfo } from '@/lib/telegramService';
-import { isIsoDate, isDutyDone, weekdayOf, WEEKDAY_NAMES } from '@/lib/rosterEngine';
+import { isIsoDate, isCountedDuty, weekdayOf, WEEKDAY_NAMES } from '@/lib/rosterEngine';
 import { generateDutyHistoryPng } from '@/lib/dutyHistoryImage';
 
 export const dynamic = 'force-dynamic';
@@ -39,7 +39,7 @@ export async function GET(request: Request) {
   try {
     const isAdmin = isAdminRole(auth);
     const duties = (await getAllDailyDuties())
-      .filter((d) => d.date && d.date <= to && (!from || d.date >= from) && isDutyDone(d)) // completed duties only
+      .filter((d) => d.date && d.date <= to && (!from || d.date >= from) && isCountedDuty(d)) // completed duties since the rotation restart only
       .sort((a, b) => b.date.localeCompare(a.date));
 
     if (url.searchParams.get('format') === 'png') {
