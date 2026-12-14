@@ -5,6 +5,11 @@ import {
   auth,
   googleProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  signInWithCredential,
+  GoogleAuthProvider,
+  getRedirectAuth,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut,
@@ -292,6 +297,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.removeItem('shopify_demo_user');
     }
 
+    // Finish a Google sign-in that fell back to a full-page redirect (popup was blocked)
+    let pendingRedirect = false;
+    try {
+      pendingRedirect = sessionStorage.getItem('sc_google_redirect') === '1';
+    } catch {}
+    if (pendingRedirect) {
+      try {
+        sessionStorage.removeItem('sc_google_redirect');
+      } catch {}
+      const redirectAuth = getRedirectAuth();
+      getRedirectResult(redirectAuth)
+        .then(async (result) => {
+          const cred = result ? GoogleAuthProvider.credentialFromResult(result) : null;
+          if (!cred) return;
+          await signInWithCredential(auth, cred); // onAuthStateChanged below syncs the profile
+          if (redirectAuth !== auth) await signOut(redirectAuth).catch(() => {});
+        })
+        .catch((e) => console.error('Google redirect sign-in failed:', e));
+    }
+
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser: User | null) => {
       if (firebaseUser && firebaseUser.email) {
         const isSuper = firebaseUser.email?.toLowerCase().trim() === SUPER_ADMIN_EMAIL.toLowerCase();
@@ -409,7 +434,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signInWithGoogle = async () => {
     try {
       setLoading(true);
-      const res = await signInWithPopup(auth, googleProvider);
+      let res;
+      try {
+        res = await signInWithPopup(auth, googleProvider);
+      } catch (popupErr: any) {
+        // Popup blocked by the browser / an extension: fall back to a full-page Google redirect.
+        // The result is picked up by getRedirectResult() when the page loads again.
+        if (
+          popupErr?.code === 'auth/popup-blocked' ||
+          popupErr?.code === 'auth/operation-not-supported-in-this-environment' ||
+          popupErr?.code === 'auth/web-storage-unsupported'
+        ) {
+          try {
+            sessionStorage.setItem('sc_google_redirect', '1');
+          } catch {}
+          await signInWithRedirect(getRedirectAuth(), googleProvider);
+          return; // the browser navigates to Google
+        }
+        throw popupErr;
+      }
       if (res.user && res.user.email) {
         const synced = await syncWithBackend(res.user);
         setUser(synced);

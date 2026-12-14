@@ -57,7 +57,13 @@ export default function LoginPage() {
       router.push('/dashboard');
     } catch (err: any) {
       console.error(err);
-      setError(err.message || 'Google Sign-in failed');
+      setError(
+        err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request'
+          ? 'Google sign-in was closed before finishing. Please try again.'
+          : err?.code === 'auth/popup-blocked'
+            ? 'Your browser blocked the Google sign-in window. Allow pop-ups for this site and try again.'
+            : err.message || 'Google Sign-in failed'
+      );
     } finally {
       setLoading(false);
     }

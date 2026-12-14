@@ -3,11 +3,15 @@ import {
   getAuth, 
   GoogleAuthProvider, 
   signInWithPopup, 
+  signInWithRedirect,
+  getRedirectResult,
+  signInWithCredential,
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
   signOut, 
   onAuthStateChanged,
   updateProfile,
+  type Auth,
   type User
 } from "firebase/auth";
 
@@ -27,11 +31,35 @@ const auth = getAuth(app);
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
+/**
+ * A second auth instance used only for the full-page redirect fallback (when the browser blocks the
+ * Google popup). Its authDomain is this site itself (proxied to Firebase by next.config.js rewrites), so
+ * the redirect result survives browsers that partition third-party storage. On localhost the default
+ * Firebase domain is used.
+ */
+let redirectAuthInstance: Auth | null = null;
+export function getRedirectAuth(): Auth {
+  if (typeof window === 'undefined') return auth;
+  if (!redirectAuthInstance) {
+    const host = window.location.host;
+    const local = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
+    const redirectApp =
+      getApps().find((a) => a.name === 'google-redirect') ||
+      initializeApp({ ...firebaseConfig, authDomain: local ? firebaseConfig.authDomain : host }, 'google-redirect');
+    redirectAuthInstance = getAuth(redirectApp);
+  }
+  return redirectAuthInstance;
+}
+
 export {
   app,
   auth,
   googleProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  signInWithCredential,
+  GoogleAuthProvider,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut,
