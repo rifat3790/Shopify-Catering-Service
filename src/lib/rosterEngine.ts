@@ -8,8 +8,9 @@
 //      FRONT of the line and take the next working day they are available.
 //   3. Members who declined that date, or whose weekly off-day / leave falls on it, are skipped for that
 //      date only; they keep their place and take the next date they are available.
-//   4. A member pinned by an admin for that date wins outright (it still has to be accepted) — unless they
-//      became unavailable after being pinned, in which case the pin is ignored and flagged.
+//   4. An admin choice for a future date ("Assign" or "Suggest") SWAPS two turns: the chosen member takes
+//      that date and whoever the serial had there takes the chosen member's own date. Everyone else keeps
+//      their serial, nobody is listed twice and no date is left empty.
 //   5. New members (joined after STRICT_ROTATION_START) join at the back of the line automatically.
 // The projection covers exactly one round from today, so each member appears once.
 
@@ -206,14 +207,11 @@ export function buildRoster(input: {
   for (const m of rotation) {
     standing.set(norm(m.email), { realCount: 0, last: '', joined: (m.joinedAt || '').slice(0, 10), missed: '' });
   }
-  // Members already confirmed for a future date: their turn is taken, so they are not suggested earlier
-  const reservedUntil = new Map<string, string>();
   const sorted = [...dutyByDate.values()].sort((a, b) => a.date.localeCompare(b.date));
   for (const d of sorted) {
     const e = norm(d.assignedUserEmail);
     const s = standing.get(e);
     if (!s) continue;
-    if (d.date > today && d.date > (reservedUntil.get(e) || '')) reservedUntil.set(e, d.date);
     if (d.date >= today) continue; // today / future: not finished yet, handled in the walk below
     if (isDutyDone(d)) {
       s.realCount++;
@@ -222,16 +220,6 @@ export function buildRoster(input: {
     } else if (!s.missed) {
       s.missed = d.date; // not completed -> owed, back to the front
     }
-  }
-  // An admin pin MOVES that member's turn to the pinned date (it never adds a second turn): until then
-  // they are not due, exactly like a confirmed future duty.
-  const validPinByDate = new Map<string, string>();
-  for (const p of input.plans) {
-    const e = norm(p.pinnedEmail);
-    if (!e || p.date <= today || dutyByDate.has(p.date) || !standing.has(e)) continue;
-    if ((p.declinedEmails || []).map(norm).includes(e) || unavailableReason(avail, e, p.date)) continue;
-    validPinByDate.set(p.date, e);
-    if (p.date > (reservedUntil.get(e) || '')) reservedUntil.set(e, p.date);
   }
   // Newcomers (joined after the strict rotation began) go to the back of the line
   for (const s of standing.values()) {
@@ -250,29 +238,21 @@ export function buildRoster(input: {
   }
   const missedAtStart = new Map([...standing.entries()].map(([e, s]) => [e, s.missed || null]));
 
-  // --- walk forward from today: exactly ONE round, so every member appears once ---
-  // A member whose weekly off-day / leave falls on a date is skipped for that date only; they keep their
-  // place and take the next date they are available. Whoever serves moves to the back of the line.
+  // --- pass 1: pure serial, exactly ONE round from today, so every member appears once ---
+  // Future confirmed duties and admin pins are NOT used here (they are applied as swaps in pass 2), so
+  // they can never push the line out of order or leave a gap. A member whose weekly off-day / leave falls
+  // on a date (or who said "can't make it") is skipped for that date only; they keep their place and take
+  // the next date they are available. Whoever serves moves to the back of the line.
   const days: RosterDay[] = [];
   const appeared = new Set<string>();
-  const isDue = (e: string, date: string) => !appeared.has(e) && !((reservedUntil.get(e) || '') > date);
   for (let i = 0; i < MAX_HORIZON_DAYS * 3; i++) {
     const date = addDays(today, i);
-    const duty = dutyByDate.get(date);
-    if (!working.has(weekdayOf(date)) && !duty && !validPinByDate.has(date)) continue;
+    const todaysDuty = date === today ? todayDuty : undefined;
+    if (!working.has(weekdayOf(date)) && !todaysDuty) continue;
 
-    const due = [...standing.keys()].filter((e) => isDue(e, date));
-    // Members whose turn is already fixed on a later date (confirmed duty / admin pin) and not shown yet
-    const waiting = [...standing.keys()].some((e) => !appeared.has(e) && !isDue(e, date));
-    // Round complete (or nobody left to wait for) -> stop. Today is always shown. If only members with a
-    // fixed later date remain, skip ahead to those dates instead of giving someone a second turn.
-    if (date !== today && !duty && !validPinByDate.has(date)) {
-      const roundDone = !due.length || due.every((e) => unavailableReason(avail, e, date) === 'leave');
-      if (roundDone) {
-        if (waiting) continue;
-        break;
-      }
-    }
+    const due = [...standing.keys()].filter((e) => !appeared.has(e));
+    // Round complete (or everyone left is on leave) -> stop. Today is always shown.
+    if (date !== today && (!due.length || due.every((e) => unavailableReason(avail, e, date) === 'leave'))) break;
 
     const plan = planByDate.get(date);
     const declined = (plan?.declinedEmails || []).map(norm);
@@ -283,49 +263,90 @@ export function buildRoster(input: {
     }
     const blocked = new Set(unavailable.map((u) => u.email));
 
-    if (duty) {
-      const conflict = unavailableReason(avail, duty.assignedUserEmail, date) || undefined;
-      days.push({ date, weekday: weekdayOf(date), kind: 'assigned', duty, declinedEmails: declined, unavailable, conflict });
-      const e = norm(duty.assignedUserEmail);
+    if (todaysDuty) {
+      const conflict = unavailableReason(avail, todaysDuty.assignedUserEmail, date) || undefined;
+      days.push({ date, weekday: weekdayOf(date), kind: 'assigned', duty: todaysDuty, declinedEmails: declined, unavailable, conflict });
+      const e = norm(todaysDuty.assignedUserEmail);
       appeared.add(e);
-      // Projection assumes a confirmed duty gets done: that member moves to the back of the line
       const s = standing.get(e);
       if (s) {
-        s.last = date;
+        s.last = date; // projection assumes today's duty gets done
         s.missed = '';
       }
       continue;
     }
 
-    const pinned = norm(plan?.pinnedEmail);
-    let pick: { email: string; source: 'auto' | 'admin'; pinnedByName?: string } | null = null;
-    const pinReason = pinned ? unavailableReason(avail, pinned, date) : null;
-    const pinIgnored = pinned && pinReason ? { email: pinned, reason: pinReason } : undefined;
-
-    if (pinned && !pinReason && memberByEmail.has(pinned) && !declined.includes(pinned)) {
-      pick = { email: pinned, source: 'admin', pinnedByName: plan?.pinnedByName };
+    const free = (e: string) => !declined.includes(e) && !blocked.has(e);
+    // 1) next in line among those who have not had their turn this round
+    let pool = [...standing.entries()].filter(([e]) => free(e) && !appeared.has(e));
+    // 2) everyone still due is off / declined today -> next in line among the rest
+    if (!pool.length) pool = [...standing.entries()].filter(([e]) => free(e));
+    pool.sort(compareStanding);
+    if (pool.length) {
+      const email = pool[0][0];
+      const s = standing.get(email)!;
+      s.last = date; // served -> back of the line
+      s.missed = '';
+      appeared.add(email);
+      days.push({ date, weekday: weekdayOf(date), kind: 'suggested', suggestion: { email, source: 'auto' }, declinedEmails: declined, unavailable });
     } else {
-      const free = (e: string) => !declined.includes(e) && !blocked.has(e);
-      // 1) next in line among those who have not had their turn this round
-      let pool = [...standing.entries()].filter(([e]) => free(e) && isDue(e, date));
-      // 2) everyone still due is off / declined today -> next in line among the rest (not already reserved later)
-      if (!pool.length) pool = [...standing.entries()].filter(([e]) => free(e) && !((reservedUntil.get(e) || '') > date));
-      // 3) last resort
-      if (!pool.length) pool = [...standing.entries()].filter(([e]) => free(e));
-      pool.sort(compareStanding);
-      if (pool.length) pick = { email: pool[0][0], source: 'auto' };
+      days.push({ date, weekday: weekdayOf(date), kind: 'open', declinedEmails: declined, unavailable });
     }
+  }
 
-    if (pick) {
-      const s = standing.get(pick.email);
-      if (s) {
-        s.last = date; // served -> back of the line
-        s.missed = '';
+  // --- pass 2: admin choices for future dates SWAP two turns (everyone else keeps their serial) ---
+  // A future confirmed duty (admin "Assign") or an admin pin ("Suggest") puts member X on date D; whoever
+  // the serial had on D takes X's own date instead. Nobody is listed twice and no date is left empty.
+  type Override = { date: string; email: string; duty?: RosterDuty; pinnedByName?: string };
+  const overrides: Override[] = [];
+  for (const d of sorted) {
+    if (d.date > today && memberByEmail.has(norm(d.assignedUserEmail))) overrides.push({ date: d.date, email: norm(d.assignedUserEmail), duty: d });
+  }
+  for (const p of input.plans) {
+    const e = norm(p.pinnedEmail);
+    if (!e || p.date <= today || dutyByDate.has(p.date) || !memberByEmail.has(e)) continue;
+    overrides.push({ date: p.date, email: e, pinnedByName: p.pinnedByName });
+  }
+  overrides.sort((a, b) => a.date.localeCompare(b.date));
+  const locked = new Set<string>(days.filter((d) => d.kind === 'assigned').map((d) => d.date));
+  const personOn = (d: RosterDay) => (d.kind === 'assigned' ? norm(d.duty?.assignedUserEmail) : d.kind === 'suggested' ? d.suggestion!.email : '');
+  for (const o of overrides) {
+    const target = days.find((d) => d.date === o.date);
+    if (!target || locked.has(o.date)) continue; // outside this round: applied once the round reaches it
+    if (!o.duty) {
+      // a pin is ignored when that member cannot take the date (it is flagged on the day instead)
+      const reason = unavailableReason(avail, o.email, o.date);
+      if (reason || target.declinedEmails.includes(o.email)) {
+        if (reason) target.pinIgnored = { email: o.email, reason };
+        continue;
       }
-      appeared.add(pick.email);
-      days.push({ date, weekday: weekdayOf(date), kind: 'suggested', suggestion: pick, declinedEmails: declined, unavailable, pinIgnored });
+    }
+    const displaced = personOn(target);
+    const own = days.find((d) => d.date !== o.date && !locked.has(d.date) && personOn(d) === o.email);
+    // X goes to D
+    if (o.duty) {
+      target.kind = 'assigned';
+      target.duty = o.duty;
+      target.suggestion = undefined;
+      target.conflict = unavailableReason(avail, o.email, o.date) || undefined;
     } else {
-      days.push({ date, weekday: weekdayOf(date), kind: 'open', declinedEmails: declined, unavailable, pinIgnored });
+      target.kind = 'suggested';
+      target.suggestion = { email: o.email, source: 'admin', pinnedByName: o.pinnedByName };
+    }
+    locked.add(o.date);
+    // ...and whoever the serial had on D takes X's own date
+    if (own && displaced && displaced !== o.email) {
+      const canTake = !unavailableReason(avail, displaced, own.date) && !own.declinedEmails.includes(displaced);
+      if (canTake) {
+        own.kind = 'suggested';
+        own.suggestion = { email: displaced, source: 'auto' };
+      } else {
+        own.kind = 'open';
+        own.suggestion = undefined;
+      }
+    } else if (own) {
+      own.kind = 'open';
+      own.suggestion = undefined;
     }
   }
 

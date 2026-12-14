@@ -2,6 +2,7 @@ import { connectToDatabase, DatabaseUnavailableError } from './mongodb';
 import RosterPlan from './models/RosterPlan';
 import RosterAvailability from './models/RosterAvailability';
 import Setting from './models/Setting';
+import DutyAssignment from './models/DutyAssignment';
 import {
   getAllUsers,
   getAllDailyDuties,
@@ -185,6 +186,11 @@ function afterAssigned(duty: DailyDutyAssignment, previous: DailyDutyAssignment 
 
 /** Member accepts the suggestion shown for them on `date` -> becomes the assignment (first come, first served). */
 export async function acceptSuggestion(requester: Requester, date: string) {
+  // The roster is automatic now: a scheduled member is assigned on the day itself. Accepting a future date
+  // used to fix that member there and pushed the rest of the line out of serial order.
+  if (date > getBangladeshTimeInfo().todayStr) {
+    throw new RosterError('No need to accept: the roster assigns you automatically on the day.', 409);
+  }
   const state = await loadRosterState();
   assertActionableDate(state, date);
   const sug = suggestionFor(state.result, date);
@@ -618,6 +624,16 @@ export async function runDailyRosterSync(): Promise<string | null> {
     const { todayStr, totalMinutes } = getBangladeshTimeInfo();
     const conn = await connectToDatabase();
     if (!conn || !Setting) return null;
+    // Old "accepted roster" confirmations for future dates broke the strict serial: clear them so those
+    // dates follow the rotation again (admin "Assign" choices are kept; they swap turns instead).
+    if (DutyAssignment) {
+      const cleared = await DutyAssignment.deleteMany({
+        date: { $gt: todayStr },
+        assignedByName: { $regex: /\(accepted roster\)$/ },
+        status: { $ne: 'completed' },
+      }).catch(() => null);
+      if (cleared?.deletedCount) await syncRosterChanges().catch(() => 0);
+    }
     const doc: any = await Setting.findOne({ key: SNAPSHOT_KEY }).lean();
     if (!doc) {
       // First run ever: save the current roster right away so the next change can be detected
