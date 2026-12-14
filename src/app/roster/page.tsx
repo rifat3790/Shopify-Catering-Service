@@ -817,21 +817,11 @@ function RosterPageContent() {
                                   {bn ? `${nameOf(email).split(' ')[0]} স্কিপ` : `Skip ${nameOf(email).split(' ')[0]}`}
                                 </button>
                               )}
-                              {d.kind !== 'assigned' && (
-                                <button
-                                  disabled={!pickEmail || !!busy}
-                                  onClick={() => act('suggest', d.date, { email: pickEmail })}
-                                  className="px-3 py-2 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-xs font-bold disabled:opacity-50"
-                                  title={bn ? 'মেম্বারকে গ্রহণ করতে হবে' : 'Member still has to accept'}
-                                >
-                                  {bn ? 'সাজেস্ট' : 'Suggest'}
-                                </button>
-                              )}
                               <button
                                 disabled={!pickEmail || !!busy}
                                 onClick={() => act('assign', d.date, { email: pickEmail })}
                                 className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold disabled:opacity-50"
-                                title={bn ? 'সরাসরি অ্যাসাইন — অটো গ্রহণ' : 'Assign directly — auto accepted'}
+                                title={bn ? 'এই দিনে এই মেম্বার — তার নিজের দিনটি এই দিনের জন পাবে (দুজনের অদলবদল)' : "Put this member on this day — whoever had this day takes the member's own day (a swap)"}
                               >
                                 {bn ? 'অ্যাসাইন' : 'Assign'}
                               </button>
