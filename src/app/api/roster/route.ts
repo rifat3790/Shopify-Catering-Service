@@ -12,6 +12,8 @@ import {
   assignDirect,
   resetDate,
   undoDecline,
+  addHoliday,
+  removeHoliday,
   saveRosterConfig,
   setOffDays,
   addLeave,
@@ -61,7 +63,9 @@ export async function GET(request: Request) {
           canManage: isAdmin,
           // Suggested days are confirmed automatically at this time on the day
           autoAssignTime: formatClock(tg?.dutyAlertTime || '08:30'),
-          config: isAdmin ? config : { workingDays: config.workingDays, horizonDays: config.horizonDays, excludedEmails: [] },
+          config: isAdmin
+            ? config
+            : { workingDays: config.workingDays, horizonDays: config.horizonDays, excludedEmails: [], holidays: config.holidays },
           // Contact basics only — no balances or other private account data
           members: members.map((m) => ({
             id: m.id,
@@ -132,7 +136,7 @@ export async function POST(request: Request) {
   const date = body?.date;
   const email = typeof body?.email === 'string' ? body.email.toLowerCase().trim() : '';
 
-  const adminOnly = ['suggest', 'assign', 'reset', 'undecline', 'config', 'offdays', 'leave_add', 'leave_remove'];
+  const adminOnly = ['suggest', 'assign', 'reset', 'undecline', 'holiday_add', 'holiday_remove', 'config', 'offdays', 'leave_add', 'leave_remove'];
   const dateless = ['config', 'offdays', 'leave_add', 'leave_remove'];
   if (adminOnly.includes(action) && !isAdminRole(auth)) {
     return NextResponse.json({ success: false, error: 'Admin access required.' }, { status: 403 });
@@ -175,6 +179,17 @@ export async function POST(request: Request) {
             : `Duty for ${duty.date} marked not completed — ${duty.assignedUserName} goes again on the next available day`;
         break;
       }
+      case 'holiday_add': {
+        const { removed } = await addHoliday(auth, date, body?.reason);
+        message = removed
+          ? `${date} is now a holiday — ${removed.assignedUserName}'s duty that day was removed`
+          : `${date} is now a holiday — no duty that day`;
+        break;
+      }
+      case 'holiday_remove':
+        await removeHoliday(date);
+        message = `${date} is a normal day again`;
+        break;
       case 'undecline':
         await undoDecline(date, email);
         message = 'Skip undone — the member is back in line for this date';

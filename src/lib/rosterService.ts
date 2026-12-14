@@ -315,6 +315,60 @@ export async function assignDirect(requester: Requester, date: string, email: st
   return duty;
 }
 
+/**
+ * Admin marks a date as a full holiday: nobody has duty that day. Any unfinished assignment for that date is
+ * removed (with its skips / picks), and the serial continues on the next working day.
+ */
+export async function addHoliday(requester: Requester, date: string, reason: unknown) {
+  const { todayStr } = getBangladeshTimeInfo();
+  if (date < todayStr) throw new RosterError('This date has already passed.');
+  const config = await getRosterConfig();
+  const text = typeof reason === 'string' ? reason.trim().slice(0, 80) : '';
+  const holidays = [...config.holidays.filter((h) => h.date !== date), text ? { date, reason: text } : { date }];
+  await saveRosterConfig({ ...config, holidays });
+
+  let removed: DailyDutyAssignment | null = null;
+  const existing = await getDailyDutyForDate(date).catch(() => null);
+  if (existing && existing.status !== 'completed' && DutyAssignment) {
+    await DutyAssignment.deleteOne({ date, status: { $ne: 'completed' } });
+    removed = existing;
+  }
+  await RosterPlan.deleteOne({ date }).catch(() => {});
+
+  const state = await loadRosterState().catch(() => null);
+  const by = state ? actorName(state, requester) : requester.email.split('@')[0];
+  runAfterResponse(async () => {
+    if (removed) {
+      await sendPush(
+        { emails: [norm(removed.assignedUserEmail)] },
+        {
+          title: `🏖️ ${date} is a holiday: no duty`,
+          body: `${by} marked ${date} as a holiday${text ? ` (${text})` : ''}. Your duty that day was removed; the roster moved on.\n${date} ছুটির দিন, আপনার ডিউটি বাতিল হয়েছে।`,
+          url: '/roster',
+          tag: `sc-roster-${date}`,
+        }
+      ).catch((e) => console.warn('Holiday push skipped:', e));
+    }
+    await createNotification({
+      type: 'duty',
+      title: 'Holiday added to the roster',
+      message: `${by} marked ${date} as a holiday${text ? ` (${text})` : ''}: no catering duty that day`,
+      actorName: by,
+      actorEmail: requester.email,
+      actorAvatar: '',
+      link: '/roster',
+    }).catch(() => null);
+  });
+  return { removed };
+}
+
+/** Admin removes a holiday: the date is a normal working day again (if it is one of the working weekdays). */
+export async function removeHoliday(date: string) {
+  const config = await getRosterConfig();
+  if (!config.holidays.some((h) => h.date === date)) throw new RosterError('That holiday was not found.', 404);
+  await saveRosterConfig({ ...config, holidays: config.holidays.filter((h) => h.date !== date) });
+}
+
 /** Admin undoes one "Can't make it" / Skip: that member is back in line for the date. */
 export async function undoDecline(date: string, email: string) {
   const conn = await connectToDatabase();
@@ -333,7 +387,9 @@ export async function resetDate(date: string) {
 export async function saveRosterConfig(raw: Partial<RosterConfig>): Promise<RosterConfig> {
   const conn = await connectToDatabase();
   if (!conn || !Setting) throw new DatabaseUnavailableError();
-  const config = sanitizeConfig(raw);
+  // Holidays are edited separately: keep the saved list unless the caller sends one
+  const holidays = Array.isArray(raw?.holidays) ? raw.holidays : (await getRosterConfig()).holidays;
+  const config = sanitizeConfig({ ...raw, holidays });
   await Setting.updateOne({ key: CONFIG_KEY }, { $set: { value: config } }, { upsert: true });
   return config;
 }

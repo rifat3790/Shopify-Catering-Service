@@ -33,6 +33,8 @@ import {
   AlertTriangle,
   Download,
   Image as ImageIcon,
+  Palmtree,
+  Trash2,
 } from 'lucide-react';
 
 type DayKind = 'assigned' | 'suggested' | 'open';
@@ -83,7 +85,7 @@ interface RosterData {
   me: string;
   canManage: boolean;
   autoAssignTime: string;
-  config: { workingDays: number[]; horizonDays: number; excludedEmails: string[] };
+  config: { workingDays: number[]; horizonDays: number; excludedEmails: string[]; holidays: { date: string; reason?: string }[] };
   members: RosterMemberView[];
   days: RosterDayView[];
   queue: QueueView[];
@@ -147,6 +149,7 @@ function normalizeRoster(raw: any): RosterData | null {
       workingDays: arr<number>(cfg.workingDays),
       horizonDays: Number(cfg.horizonDays) || 14,
       excludedEmails: arr<string>(cfg.excludedEmails),
+      holidays: arr<any>(cfg.holidays).filter((h) => h && typeof h.date === 'string'),
     },
     members: arr<any>(raw.members)
       .filter((m) => m && m.email)
@@ -213,6 +216,9 @@ function RosterPageContent() {
   const [exporting, setExporting] = useState<'csv' | 'png' | null>(null);
   const [pickEmail, setPickEmail] = useState('');
   const [showSettings, setShowSettings] = useState(false);
+  const [showHolidays, setShowHolidays] = useState(false);
+  const [holidayDate, setHolidayDate] = useState('');
+  const [holidayReason, setHolidayReason] = useState('');
   const [draftDays, setDraftDays] = useState<number[]>([]);
   const [draftExcluded, setDraftExcluded] = useState<string[]>([]);
   const [availabilityFor, setAvailabilityFor] = useState<string | null>(null); // '' = open with first member
@@ -253,6 +259,21 @@ function RosterPageContent() {
   const myQueue = data?.queue.find((q) => q.email === me);
   const myPending = (data?.days || []).filter((d) => d.kind === 'suggested' && d.suggestion?.email === me);
   const wd = (i: number) => (bn ? WEEKDAYS_BN : WEEKDAYS_EN)[i];
+  const holidayOn = (date: string) => data?.config.holidays.find((h) => h.date === date);
+  // Holidays inside the shown round (they have no duty, so they are not part of `days`)
+  const lastShown = data?.days.length ? data.days[data.days.length - 1].date : data?.today || '';
+  const holidayRows = (data?.config.holidays || []).filter(
+    (h) => data && h.date >= data.today && h.date <= lastShown && !data.days.some((d) => d.date === h.date)
+  );
+  const upcomingHolidays = (data?.config.holidays || []).filter((h) => data && h.date >= data.today);
+  const addHoliday = async () => {
+    if (!holidayDate) return;
+    const ok = await act('holiday_add', holidayDate, { reason: holidayReason });
+    if (ok) {
+      setHolidayDate('');
+      setHolidayReason('');
+    }
+  };
   const reasonLabel = (r: Unavailable) => (r === 'leave' ? (bn ? 'ছুটিতে' : 'on leave') : bn ? 'অফ-ডে' : 'off-day');
   const myMember = data?.members.find((m) => m.email === me);
   const nameOf = (email?: string) => (email && memberByEmail.get(email)?.name) || email?.split('@')[0] || '—';
@@ -340,6 +361,12 @@ function RosterPageContent() {
                 </button>
               )}
               {data?.canManage && (
+                <button onClick={() => setShowHolidays(true)} className={BTN_GHOST}>
+                  <Palmtree className="w-4 h-4 text-sky-500" />
+                  {bn ? 'ছুটির দিন' : 'Holidays'}
+                </button>
+              )}
+              {data?.canManage && (
                 <button onClick={openSettings} className={BTN_GHOST}>
                   <Settings2 className="w-4 h-4 text-amber-500" />
                   {bn ? 'সেটিংস' : 'Settings'}
@@ -407,7 +434,19 @@ function RosterPageContent() {
                         )}
                       </div>
                     ) : (
-                      <p className="relative mt-3 text-sm text-emerald-100/90">{bn ? 'আজ ডিউটি নেই / ছুটির দিন' : 'No duty today / day off'}</p>
+                      <p className="relative mt-3 text-sm text-emerald-100/90 flex items-center gap-2">
+                        {holidayOn(data.today) ? (
+                          <>
+                            <Palmtree className="w-5 h-5 text-amber-300" />
+                            <span className="font-bold">{bn ? 'আজ ছুটির দিন — কারো ডিউটি নেই' : 'Holiday today — no duty for anyone'}</span>
+                            {holidayOn(data.today)?.reason && <span className="text-emerald-200/80">· {holidayOn(data.today)?.reason}</span>}
+                          </>
+                        ) : bn ? (
+                          'আজ ডিউটি নেই / ছুটির দিন'
+                        ) : (
+                          'No duty today / day off'
+                        )}
+                      </p>
                     )}
                   </div>
                 );
@@ -572,7 +611,35 @@ function RosterPageContent() {
                   sub={bn ? `এক রাউন্ড · ${data.days.length} দিন` : `One full round · ${data.days.length} days`}
                 />
                 <ul className="p-2 sm:p-3 space-y-1.5">
-                  {data.days.map((d) => {
+                  {[...data.days.map((d) => ({ date: d.date, day: d as RosterDayView | null, holiday: null as null | { date: string; reason?: string } })), ...holidayRows.map((h) => ({ date: h.date, day: null as RosterDayView | null, holiday: h }))]
+                    .sort((a, b) => a.date.localeCompare(b.date))
+                    .map(({ day, holiday }) => {
+                    if (holiday) {
+                      const wdIdx = new Date(`${holiday.date}T00:00:00Z`).getUTCDay();
+                      return (
+                        <li key={`holiday-${holiday.date}`} className="rounded-2xl px-3 py-2.5 border border-sky-500/30 bg-sky-500/[0.06]">
+                          <div className="flex flex-wrap items-center gap-3">
+                            <div className="w-14 shrink-0 text-center rounded-xl py-1.5 bg-sky-500/15 text-sky-700 dark:text-sky-200">
+                              <p className="text-[9px] font-black uppercase tracking-wider">{wd(wdIdx)}</p>
+                              <p className="text-xs font-mono font-bold">{prettyDate(holiday.date)}</p>
+                            </div>
+                            <div className="w-10 h-10 rounded-xl bg-sky-500/15 flex items-center justify-center">
+                              <Palmtree className="w-5 h-5 text-sky-500" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-bold text-sky-700 dark:text-sky-300">{bn ? 'ছুটির দিন — কারো ডিউটি নেই' : 'Holiday — no duty for anyone'}</p>
+                              <p className="text-[11px] text-slate-500 truncate">{holiday.reason || (bn ? 'সিরিয়াল পরের কাজের দিনে চলবে' : 'The serial continues on the next working day')}</p>
+                            </div>
+                            {data.canManage && (
+                              <button disabled={!!busy} onClick={() => act('holiday_remove', holiday.date)} className={BTN_SMALL_GHOST}>
+                                {bn ? 'ছুটি বাতিল' : 'Remove holiday'}
+                              </button>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    }
+                    const d = day!;
                     const email = d.kind === 'assigned' ? d.duty?.assignedUserEmail : d.suggestion?.email;
                     const name = d.kind === 'assigned' ? d.duty?.assignedUserName || '' : nameOf(email);
                     const avatar = d.kind === 'assigned' ? d.duty?.assignedUserAvatar : memberByEmail.get(email || '')?.avatar;
@@ -1014,6 +1081,86 @@ function RosterPageContent() {
       />
 
       {/* Admin settings */}
+      {showHolidays && data?.canManage && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={() => setShowHolidays(false)}>
+          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div>
+              <h3 className="font-bold flex items-center gap-2">
+                <Palmtree className="w-4 h-4 text-sky-500" />
+                {bn ? 'ছুটির দিন (সবার জন্য)' : 'Holidays (everyone off)'}
+              </h3>
+              <p className="text-xs text-slate-500 mt-1">
+                {bn
+                  ? 'এই তারিখে কারো ডিউটি থাকবে না। কারো সিরিয়াল নষ্ট হবে না — পরের কাজের দিনে যার পালা সে যাবে।'
+                  : 'Nobody has duty on these dates. Nobody loses their place — whoever is next simply goes on the next working day.'}
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-[10rem_1fr_auto] gap-2 items-end">
+              <label className="block">
+                <span className={LABEL}>{bn ? 'তারিখ' : 'Date'}</span>
+                <input type="date" value={holidayDate} min={data.today} onChange={(e) => setHolidayDate(e.target.value)} className={DATE_INPUT} />
+              </label>
+              <label className="block">
+                <span className={LABEL}>{bn ? 'কারণ (ঐচ্ছিক)' : 'Reason (optional)'}</span>
+                <input
+                  type="text"
+                  value={holidayReason}
+                  maxLength={80}
+                  onChange={(e) => setHolidayReason(e.target.value)}
+                  placeholder={bn ? 'যেমন: বিজয় দিবস' : 'e.g. Victory Day'}
+                  className={DATE_INPUT}
+                />
+              </label>
+              <button
+                disabled={!!busy || !holidayDate}
+                onClick={addHoliday}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white disabled:opacity-50"
+              >
+                {bn ? 'যোগ করুন' : 'Add holiday'}
+              </button>
+            </div>
+            {holidayDate && data.days.some((d) => d.date === holidayDate && d.kind === 'assigned') && (
+              <p className="text-[11px] text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                <AlertTriangle className="w-3.5 h-3.5" />
+                {bn ? 'এই দিনের অ্যাসাইন করা ডিউটি মুছে যাবে এবং মেম্বারকে জানানো হবে।' : "That day's assigned duty will be removed and the member notified."}
+              </p>
+            )}
+            <div className="space-y-1.5">
+              <p className={LABEL}>{bn ? 'আসন্ন ছুটি' : 'Upcoming holidays'}</p>
+              {upcomingHolidays.length === 0 ? (
+                <p className="text-xs text-slate-500">{bn ? 'কোনো ছুটি যোগ করা হয়নি' : 'No holidays added'}</p>
+              ) : (
+                upcomingHolidays.map((h) => (
+                  <div key={h.date} className="flex items-center gap-3 rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2">
+                    <Palmtree className="w-4 h-4 text-sky-500 shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold">
+                        {wd(new Date(`${h.date}T00:00:00Z`).getUTCDay())}, {prettyDate(h.date)}{' '}
+                        <span className="font-mono text-[10px] text-slate-500">{h.date}</span>
+                      </p>
+                      {h.reason && <p className="text-[11px] text-slate-500 truncate">{h.reason}</p>}
+                    </div>
+                    <button
+                      disabled={!!busy}
+                      onClick={() => act('holiday_remove', h.date)}
+                      title={bn ? 'ছুটি বাতিল' : 'Remove holiday'}
+                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 disabled:opacity-50"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="flex justify-end pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button onClick={() => setShowHolidays(false)} className="px-4 py-2 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700">
+                {bn ? 'বন্ধ করুন' : 'Close'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showSettings && data?.canManage && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={() => setShowSettings(false)}>
           <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4" onClick={(e) => e.stopPropagation()}>

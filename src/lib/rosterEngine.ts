@@ -58,16 +58,24 @@ export interface RosterAvailabilityEntry {
 
 export type UnavailableReason = 'off_day' | 'leave';
 
+export interface RosterHoliday {
+  date: string; // YYYY-MM-DD
+  reason?: string;
+}
+
 export interface RosterConfig {
   workingDays: number[]; // 0 = Sunday ... 6 = Saturday
   excludedEmails: string[];
   horizonDays: number; // minimum number of working days to project
+  /** Full off-days for everyone (office holiday): nobody has duty, the serial simply continues the next day. */
+  holidays: RosterHoliday[];
 }
 
 export const DEFAULT_ROSTER_CONFIG: RosterConfig = {
   workingDays: [0, 1, 2, 3, 4], // Sun–Thu (Bangladesh work week)
   excludedEmails: [],
   horizonDays: 14,
+  holidays: [],
 };
 
 export const MAX_HORIZON_DAYS = 90;
@@ -126,7 +134,17 @@ export function sanitizeConfig(raw: Partial<RosterConfig> | null | undefined): R
     ? Array.from(new Set(raw!.excludedEmails.map(norm).filter(Boolean)))
     : [];
   const horizon = Number(raw?.horizonDays);
+  const holidayMap = new Map<string, RosterHoliday>();
+  if (Array.isArray(raw?.holidays)) {
+    for (const h of raw!.holidays as any[]) {
+      if (!h || !isIsoDate(h.date)) continue;
+      const reason = typeof h.reason === 'string' ? h.reason.trim().slice(0, 80) : '';
+      holidayMap.set(h.date, reason ? { date: h.date, reason } : { date: h.date });
+    }
+  }
+  const holidays = [...holidayMap.values()].sort((a, b) => a.date.localeCompare(b.date)).slice(-366);
   return {
+    holidays,
     workingDays: days.length ? days : DEFAULT_ROSTER_CONFIG.workingDays,
     excludedEmails: excluded,
     horizonDays: Number.isFinite(horizon) ? Math.min(MAX_HORIZON_DAYS, Math.max(5, Math.round(horizon))) : DEFAULT_ROSTER_CONFIG.horizonDays,
@@ -201,6 +219,7 @@ export function buildRoster(input: {
   const { today, config } = input;
   const avail = new Map((input.availability || []).map((a) => [norm(a.email), a]));
   const working = new Set(config.workingDays);
+  const holidaySet = new Set((config.holidays || []).map((h) => h.date));
   const excluded = new Set(config.excludedEmails.map(norm));
   const memberByEmail = new Map(input.members.map((m) => [norm(m.email), m]));
   const rotation = input.members.filter((m) => !excluded.has(norm(m.email)));
@@ -255,7 +274,8 @@ export function buildRoster(input: {
   for (let i = 0; i < MAX_HORIZON_DAYS * 3; i++) {
     const date = addDays(today, i);
     const todaysDuty = date === today ? todayDuty : undefined;
-    if (!working.has(weekdayOf(date)) && !todaysDuty) continue;
+    // Weekly non-working day or office holiday: nobody has duty, the serial continues the next day
+    if ((!working.has(weekdayOf(date)) || holidaySet.has(date)) && !todaysDuty) continue;
 
     const due = [...standing.keys()].filter((e) => !appeared.has(e));
     // Round complete (or everyone left is on leave) -> stop. Today is always shown.
