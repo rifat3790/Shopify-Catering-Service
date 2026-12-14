@@ -8,7 +8,7 @@
 //      FRONT of the line and take the next working day they are available.
 //   3. Members who declined that date, or whose weekly off-day / leave falls on it, are skipped for that
 //      date only; they keep their place and take the next date they are available.
-//   4. An admin choice for a future date ("Assign" or "Suggest") SWAPS two turns: the chosen member takes
+//   4. An admin "Assign" for a future date SWAPS two turns: the chosen member takes
 //      that date and whoever the serial had there takes the chosen member's own date. Everyone else keeps
 //      their serial, nobody is listed twice and no date is left empty.
 //   5. New members (joined after STRICT_ROTATION_START) join at the back of the line automatically.
@@ -370,11 +370,7 @@ export function buildRoster(input: {
   for (const d of sorted) {
     if (d.date > today && memberByEmail.has(norm(d.assignedUserEmail))) overrides.push({ date: d.date, email: norm(d.assignedUserEmail), duty: d });
   }
-  for (const p of input.plans) {
-    const e = norm(p.pinnedEmail);
-    if (!e || p.date <= today || dutyByDate.has(p.date) || !memberByEmail.has(e)) continue;
-    overrides.push({ date: p.date, email: e, pinnedByName: p.pinnedByName });
-  }
+  // (Old "Suggest" pins are no longer used: with automatic assignment they only broke the serial.)
   overrides.sort((a, b) => a.date.localeCompare(b.date));
   const locked = new Set<string>(days.filter((d) => d.kind === 'assigned').map((d) => d.date));
   const personOn = (d: RosterDay) => (d.kind === 'assigned' ? norm(d.duty?.assignedUserEmail) : d.kind === 'suggested' ? d.suggestion!.email : '');

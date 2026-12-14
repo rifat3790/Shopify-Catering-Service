@@ -8,7 +8,6 @@ import {
   loadRosterState,
   acceptSuggestion,
   declineSuggestion,
-  pinSuggestion,
   assignDirect,
   resetDate,
   undoDecline,
@@ -162,9 +161,8 @@ export async function POST(request: Request) {
         message = 'Declined — the roster moved to the next member';
         break;
       case 'suggest':
-        await pinSuggestion(auth, date, email);
-        message = 'Suggestion updated — waiting for the member to accept';
-        break;
+        // Retired: the roster is automatic; use "assign" (swaps two turns) instead
+        return NextResponse.json({ success: false, error: 'Suggest is no longer used — use Assign instead.' }, { status: 410 });
       case 'assign': {
         const duty = await assignDirect(auth, date, email, body?.force === true);
         message = `Duty for ${duty.date} assigned to ${duty.assignedUserName}`;
