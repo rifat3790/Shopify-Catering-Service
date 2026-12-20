@@ -936,6 +936,16 @@ function RosterPageContent() {
                           {bn ? 'সম্পন্ন' : 'Completed'}
                         </button>
                       )}
+                      {data.canManage && (
+                        <button
+                          disabled={!!busy}
+                          onClick={() => act('remove_unfinished', h.date)}
+                          title={bn ? 'এই দিনে কারো ডিউটি ছিল না (যেমন ভুল/ডুপ্লিকেট) — মুছে ফেলুন' : 'Nobody had to do this day (e.g. a duplicate) — remove it'}
+                          className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+                        >
+                          {bn ? 'মুছুন' : 'Remove'}
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>

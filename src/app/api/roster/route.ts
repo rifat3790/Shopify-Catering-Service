@@ -11,6 +11,7 @@ import {
   assignDirect,
   resetDate,
   undoDecline,
+  removeUnfinishedDuty,
   addHoliday,
   removeHoliday,
   saveRosterConfig,
@@ -135,7 +136,7 @@ export async function POST(request: Request) {
   const date = body?.date;
   const email = typeof body?.email === 'string' ? body.email.toLowerCase().trim() : '';
 
-  const adminOnly = ['suggest', 'assign', 'reset', 'undecline', 'holiday_add', 'holiday_remove', 'config', 'offdays', 'leave_add', 'leave_remove'];
+  const adminOnly = ['suggest', 'assign', 'reset', 'undecline', 'remove_unfinished', 'holiday_add', 'holiday_remove', 'config', 'offdays', 'leave_add', 'leave_remove'];
   const dateless = ['config', 'offdays', 'leave_add', 'leave_remove'];
   if (adminOnly.includes(action) && !isAdminRole(auth)) {
     return NextResponse.json({ success: false, error: 'Admin access required.' }, { status: 403 });
@@ -187,6 +188,10 @@ export async function POST(request: Request) {
       case 'holiday_remove':
         await removeHoliday(date);
         message = `${date} is a normal day again`;
+        break;
+      case 'remove_unfinished':
+        await removeUnfinishedDuty(date);
+        message = `Duty on ${date} removed — nobody is owed a turn for it`;
         break;
       case 'undecline':
         await undoDecline(date, email);

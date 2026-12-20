@@ -499,6 +499,8 @@ export async function setDutyCompleted(requester: Requester, date: string, isAdm
   if ((duty.status === 'completed') === done) return duty;
   const updated = await updateDailyDutyStatus(date, done ? 'completed' : 'in_progress');
   if (!updated) throw new RosterError('Could not update this duty. Please try again.', 500);
+  // Marked completed late: the make-up day the roster gave this member in the meantime is not needed
+  if (done) await reconcileMakeUpDuties().catch((e) => console.warn('Make-up cleanup skipped:', e));
   if (done) {
     runAfterResponse(() =>
       createNotification({
@@ -513,6 +515,63 @@ export async function setDutyCompleted(requester: Requester, date: string, isAdm
     );
   }
   return updated;
+}
+
+/**
+ * A make-up duty is the extra day the roster gives a member when their previous duty was not marked
+ * completed in time. If that previous duty is marked completed afterwards, the make-up day was never owed:
+ * remove it (only while it is itself unfinished). Detected as two consecutive duties of the same member,
+ * the first completed and the second auto-assigned and unfinished — with a full rotation that only happens
+ * through a make-up. If today's duty is removed, the scheduler assigns the next in line on its next run.
+ */
+export async function reconcileMakeUpDuties(): Promise<string[]> {
+  if (!DutyAssignment) return [];
+  const { todayStr } = getBangladeshTimeInfo();
+  const sorted = (await getAllDailyDuties()).filter((d) => d.date && d.date <= todayStr).sort((a, b) => a.date.localeCompare(b.date));
+  const removed: string[] = [];
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = sorted[i - 1];
+    const cur = sorted[i];
+    if (
+      cur.date >= STRICT_ROTATION_START &&
+      norm(prev.assignedUserEmail) === norm(cur.assignedUserEmail) &&
+      prev.status === 'completed' &&
+      cur.status !== 'completed' &&
+      cur.assignedByName === ROSTER_AUTO_ASSIGNER
+    ) {
+      const r = await DutyAssignment.deleteOne({ date: cur.date, status: { $ne: 'completed' } });
+      if (r.deletedCount) {
+        removed.push(cur.date);
+        sorted.splice(i, 1);
+        i--;
+      }
+    }
+  }
+  if (removed.length) {
+    const who = sorted.find((d) => d.date < removed[0])?.assignedUserName || 'A member';
+    runAfterResponse(() =>
+      createNotification({
+        type: 'duty',
+        title: 'Make-up duty removed',
+        message: `${who} completed their earlier duty, so the extra day (${removed.join(', ')}) was removed from the roster`,
+        actorName: who,
+        actorEmail: '',
+        actorAvatar: '',
+        link: '/roster',
+      }).catch(() => null)
+    );
+  }
+  return removed;
+}
+
+/** Admin removes an unfinished past duty (nobody actually had to do it, e.g. a duplicate day). */
+export async function removeUnfinishedDuty(date: string) {
+  const conn = await connectToDatabase();
+  if (!conn || !DutyAssignment) throw new DatabaseUnavailableError();
+  const { todayStr } = getBangladeshTimeInfo();
+  if (date >= todayStr) throw new RosterError('Only a past, unfinished duty can be removed here.');
+  const r = await DutyAssignment.deleteOne({ date, status: { $ne: 'completed' } });
+  if (!r.deletedCount) throw new RosterError('No unfinished duty on this date (it may be completed already).', 404);
 }
 
 /** Orders switched off by an admin (holiday / no catering today). */
@@ -699,6 +758,8 @@ export async function runDailyRosterSync(): Promise<string | null> {
       }).catch(() => null);
       if (cleared?.deletedCount) await syncRosterChanges().catch(() => 0);
     }
+    const madeUp = await reconcileMakeUpDuties().catch(() => [] as string[]);
+    if (madeUp.length) await syncRosterChanges().catch(() => 0);
     const doc: any = await Setting.findOne({ key: SNAPSHOT_KEY }).lean();
     if (!doc) {
       // First run ever: save the current roster right away so the next change can be detected
