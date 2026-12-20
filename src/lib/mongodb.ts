@@ -41,7 +41,8 @@ const opts: mongoose.ConnectOptions = {
   // Keep pool compact per serverless lambda so concurrent instances never exhaust Atlas M0 connection limits
   maxPoolSize: 2,
   minPoolSize: 0,
-  maxIdleTimeMS: 8000,
+  // Keep the warm connection between requests: reconnecting (TLS + auth) costs far more than an idle socket
+  maxIdleTimeMS: 120000,
   // Read from secondaries seamlessly if primary has a transient TLS/network blip
   readPreference: 'primaryPreferred',
   connectTimeoutMS: 3500,

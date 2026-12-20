@@ -16,14 +16,15 @@ export async function authorizeOrderCreate(request: Request, body: any): Promise
   const who = await getRequester(request);
   if (!who) return unauthorized();
   // Holiday: ordering is closed for everyone, admins included
-  const holiday = await getHolidayToday();
+  // (both settings are read in parallel: one round trip instead of two)
+  const [holiday, control] = await Promise.all([getHolidayToday(), getOrderControl()]);
   if (holiday) {
-    const e = evaluateOrderAllowed(await getOrderControl(), holiday);
+    const e = evaluateOrderAllowed(control, holiday);
     return NextResponse.json({ success: false, error: e.messageEn, errorBn: e.messageBn, reason: e.reason }, { status: 403 });
   }
   if (isAdminRole(who)) return { who, body };
 
-  const evaluation = evaluateOrderAllowed(await getOrderControl());
+  const evaluation = evaluateOrderAllowed(control);
   if (!evaluation.allowed) {
     return NextResponse.json(
       { success: false, error: evaluation.messageEn, errorBn: evaluation.messageBn, reason: evaluation.reason },
