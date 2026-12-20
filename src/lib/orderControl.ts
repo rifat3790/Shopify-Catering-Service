@@ -18,6 +18,33 @@ export const DEFAULT_ORDER_CONTROL: OrderControlData = {
   noticeMessageEn: 'Catering orders must be placed by 09:20 AM daily.',
 };
 
+/** Today's date (YYYY-MM-DD) in Bangladesh (UTC+6, no DST). */
+export function bdTodayStr(): string {
+  return new Date(Date.now() + 6 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+export interface HolidayInfo {
+  date: string;
+  reason?: string;
+}
+
+/**
+ * The office holiday set on the Duty Roster for today (Bangladesh date), or null. On a holiday ordering is
+ * closed for everyone and no Telegram group messages are sent.
+ */
+export async function getHolidayToday(): Promise<HolidayInfo | null> {
+  try {
+    const db = await connectToDatabase();
+    if (!db || !Setting) return null;
+    const doc: any = await Setting.findOne({ key: 'roster_config' }).lean();
+    const today = bdTodayStr();
+    const h = Array.isArray(doc?.value?.holidays) ? doc.value.holidays.find((x: any) => x && x.date === today) : null;
+    return h ? { date: h.date, reason: typeof h.reason === 'string' && h.reason ? h.reason : undefined } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Current minutes since midnight in Bangladesh (UTC+6, no DST). */
 export function bdMinutesNow(): number {
   const now = new Date();
@@ -25,7 +52,18 @@ export function bdMinutesNow(): number {
   return bd.getUTCHours() * 60 + bd.getUTCMinutes();
 }
 
-export function evaluateOrderAllowed(settings: OrderControlData) {
+export function evaluateOrderAllowed(settings: OrderControlData, holiday?: HolidayInfo | null) {
+  if (holiday) {
+    const why = holiday.reason ? ` (${holiday.reason})` : '';
+    return {
+      allowed: false,
+      reason: 'holiday',
+      cutoffTime: undefined as string | undefined,
+      remainingMinutes: 0,
+      messageBn: `আজ ছুটির দিন${why} — আজ কোনো খাবার অর্ডার নেওয়া হবে না।`,
+      messageEn: `Today is a holiday${why} — ordering is closed for the day.`,
+    };
+  }
   if (!settings.ordersEnabled) {
     return {
       allowed: false,

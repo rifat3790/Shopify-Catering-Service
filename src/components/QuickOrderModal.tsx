@@ -124,7 +124,8 @@ export default function QuickOrderModal({
   } | null>(null);
 
   const isSuperOrAdmin = user?.role === 'super_admin' || user?.role === 'admin';
-  const isOrderAllowedForMe = Boolean(editingOrder) || isSuperOrAdmin || (orderControl ? orderControl.isOrderAllowedNow : true);
+  const isHolidayToday = orderControl?.evaluation?.reason === 'holiday';
+  const isOrderAllowedForMe = Boolean(editingOrder) || (!isHolidayToday && (isSuperOrAdmin || (orderControl ? orderControl.isOrderAllowedNow : true)));
 
   useEffect(() => {
     const user = userRef.current;

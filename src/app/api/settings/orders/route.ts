@@ -4,7 +4,7 @@ import { connectToDatabase } from '@/lib/mongodb';
 import Setting from '@/lib/models/Setting';
 import { fbGetSetting, fbSetSetting } from '@/lib/firebaseDb';
 import { sendOrderClosedAndTableReport, getBangladeshTimeInfo } from '@/lib/telegramService';
-import { OrderControlData, DEFAULT_ORDER_CONTROL, evaluateOrderAllowed } from '@/lib/orderControl';
+import { OrderControlData, DEFAULT_ORDER_CONTROL, evaluateOrderAllowed, getHolidayToday } from '@/lib/orderControl';
 import { markChanged } from '@/lib/liveSyncServer';
 import { createNotification } from '@/lib/notificationService';
 import { runAfterResponse } from '@/lib/runAfterResponse';
@@ -33,7 +33,8 @@ export async function GET() {
       }
     }
 
-    const evaluation = evaluateOrderAllowed(currentSettings);
+    const holiday = await getHolidayToday();
+    const evaluation = evaluateOrderAllowed(currentSettings, holiday);
     const displayTime = evaluation.cutoffTime || currentSettings.dailyCutoffTime || '09:20 AM';
     const dynamicNoticeEn =
       !currentSettings.noticeMessageEn ||
@@ -51,6 +52,7 @@ export async function GET() {
         noticeMessageEn: dynamicNoticeEn,
         evaluation,
         isOrderAllowedNow: evaluation.allowed,
+        holidayToday: holiday,
       }
     }, {
       headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' }

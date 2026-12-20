@@ -4,7 +4,7 @@ import Order from './models/Order';
 import User from './models/User';
 import { fbFindOrder, fbFindUser } from './firebaseDb';
 import { getRequester, isAdminRole, isSelf, unauthorized, forbidden, Requester } from './serverAuth';
-import { evaluateOrderAllowed, getOrderControl } from './orderControl';
+import { evaluateOrderAllowed, getOrderControl, getHolidayToday } from './orderControl';
 
 /**
  * Validates an order creation request.
@@ -15,6 +15,12 @@ import { evaluateOrderAllowed, getOrderControl } from './orderControl';
 export async function authorizeOrderCreate(request: Request, body: any): Promise<{ who: Requester; body: any } | NextResponse> {
   const who = await getRequester(request);
   if (!who) return unauthorized();
+  // Holiday: ordering is closed for everyone, admins included
+  const holiday = await getHolidayToday();
+  if (holiday) {
+    const e = evaluateOrderAllowed(await getOrderControl(), holiday);
+    return NextResponse.json({ success: false, error: e.messageEn, errorBn: e.messageBn, reason: e.reason }, { status: 403 });
+  }
   if (isAdminRole(who)) return { who, body };
 
   const evaluation = evaluateOrderAllowed(await getOrderControl());

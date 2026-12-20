@@ -9,6 +9,7 @@ import { markChanged } from './liveSyncServer';
 import { runAfterResponse } from './runAfterResponse';
 import { DatabaseUnavailableError } from './mongodb';
 import DutyAssignment from './models/DutyAssignment';
+import { getHolidayToday } from './orderControl';
 
 export const DEFAULT_TELEGRAM_BOT_TOKEN =
   process.env.TELEGRAM_BOT_TOKEN || ''; // real token lives in env or the DB settings — never in source
@@ -386,6 +387,7 @@ export async function sendMorningOrderReminder(
   cutoffDisplayTime = '09:20 AM',
   isTest = false
 ): Promise<{ sentCount: number; errors: string[] }> {
+  if (!isTest && (await getHolidayToday())) return { sentCount: 0, errors: [] }; // holiday: no group messages
   const settings = await getTelegramSettings();
   if (!settings.botEnabled && !isTest) return { sentCount: 0, errors: [] };
 
@@ -455,6 +457,7 @@ export async function announceRosterChangeOnTelegram(input: {
   againDate: string;
   upcoming: string[];
 }): Promise<number> {
+  if (await getHolidayToday()) return 0; // holiday: no group messages
   const settings = await getTelegramSettings();
   if (!settings.botEnabled || !settings.dutyAlertEnabled) return 0;
   const activeGroups = (settings.groups || []).filter((g) => g.enabled && g.chatId.trim());
@@ -493,6 +496,7 @@ export async function sendTelegramDutyNotification(
   duty: DailyDutyAssignment,
   isTest = false
 ): Promise<{ sentCount: number; errors: string[] }> {
+  if (!isTest && (await getHolidayToday())) return { sentCount: 0, errors: [] }; // holiday: no group messages
   const settings = await getTelegramSettings();
   if ((!settings.botEnabled || !settings.dutyAlertEnabled) && !isTest) {
     return { sentCount: 0, errors: [] };
@@ -591,6 +595,7 @@ export async function sendOrderClosedAndTableReport(
   isTest = false,
   customDateLabel?: string
 ): Promise<{ sentCount: number; ordersCount: number; errors: string[] }> {
+  if (!isTest && (await getHolidayToday())) return { sentCount: 0, ordersCount: 0, errors: [] }; // holiday: no group messages
   const settings = await getTelegramSettings();
   if ((!settings.botEnabled || !settings.cutoffAlertEnabled) && !isTest) {
     return { sentCount: 0, ordersCount: 0, errors: [] };
@@ -736,6 +741,10 @@ export async function checkAndRunTelegramAutomations() {
     const settings = await getTelegramSettings();
     if (!settings.botEnabled || !settings.groups?.some((g) => g.enabled)) {
       return { executed: actions, skipped: 'Bot disabled or no active groups' };
+    }
+    const holiday = await getHolidayToday();
+    if (holiday) {
+      return { executed: actions, skipped: `Holiday ${holiday.date}: no order reminder / cutoff report` };
     }
 
     const orderControlDoc = Setting ? await Setting.findOne({ key: 'order_control' }).lean() : null;

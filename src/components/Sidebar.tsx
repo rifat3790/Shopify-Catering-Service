@@ -198,7 +198,8 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
     },
   ].filter(p => p.show);
 
-  const isOrderAllowedForMe = isSuper || isAdmin || (orderControl ? orderControl.isOrderAllowedNow : true);
+  const isHolidayToday = orderControl?.evaluation?.reason === 'holiday';
+  const isOrderAllowedForMe = !isHolidayToday && (isSuper || isAdmin || (orderControl ? orderControl.isOrderAllowedNow : true));
 
   const handleOrderClick = () => {
     if (!isOrderAllowedForMe && orderControl && !orderControl.isOrderAllowedNow) {
