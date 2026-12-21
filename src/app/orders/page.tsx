@@ -9,6 +9,7 @@ import InvoiceModal from '@/components/InvoiceModal';
 import DateFilterPills from '@/components/DateFilterPills';
 import ConfirmModal from '@/components/ConfirmModal';
 import LoadErrorBanner from '@/components/LoadErrorBanner';
+import ActiveMembersStrip from '@/components/ActiveMembersStrip';
 import { OrderCustomerCell } from '@/components/OrderCustomerCell';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -183,6 +184,17 @@ function OrdersPageContent() {
 
   // Item-wise quantity totals (Singara, Somocha, ...) for the selected period
   const itemSummary = useMemo(() => summarizeOrderItems(ordersInDateRange), [ordersInDateRange]);
+  // Members who already ordered today (marked with a tick in the "Online now" strip)
+  const orderedTodayEmails = useMemo(
+    () =>
+      new Set(
+        filterOrdersByDate(orders, 'today')
+          .filter((o) => o.status !== 'Cancelled')
+          .map((o) => String(o.customerEmail || '').toLowerCase())
+          .filter(Boolean)
+      ),
+    [orders]
+  );
   const maxItemQty = itemSummary.rows[0]?.quantity || 1;
 
   // Download ONE consolidated master orders table image containing all details in the current tab
@@ -279,6 +291,9 @@ function OrdersPageContent() {
             )}
           </div>
         </div>
+
+        {/* Who is online right now */}
+        <ActiveMembersStrip orderedEmails={orderedTodayEmails} />
 
         {/* Date Range Filter Pills (Defaults to Today) */}
         <div className="flex items-center justify-between gap-4 flex-wrap">
