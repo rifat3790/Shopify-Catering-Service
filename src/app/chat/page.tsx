@@ -12,6 +12,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
 import { UserRecord, ChatMessage, ChatGroup, SUPER_ADMIN_EMAIL } from '@/lib/types';
 import { useLiveRefresh } from '@/lib/liveSync';
+import { useFlipList } from '@/lib/useFlipList';
 import { 
   MessageSquare, 
   Users, 
@@ -217,6 +218,41 @@ function ChatHubContent() {
     }, 25000);
     return () => clearInterval(interval);
   }, [user]);
+
+  // Live presence (heartbeat-based, straight from the database): who is online now / when last active.
+  // Polled every 20 s and when the tab comes back, so the list re-orders itself like Messenger.
+  const [presence, setPresence] = useState<Map<string, number>>(new Map());
+  const [clockOffset, setClockOffset] = useState(0); // server clock - local clock
+  const [, setPresenceTick] = useState(0);
+  const loadPresence = async () => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    try {
+      const res = await fetch('/api/users/online', { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success) {
+        const map = new Map<string, number>();
+        for (const r of [...(json.data.online || []), ...(json.data.recent || [])]) map.set(String(r.email).toLowerCase(), Number(r.lastSeen) || 0);
+        setPresence(map);
+        setClockOffset((json.data.serverTime || Date.now()) - Date.now());
+      }
+    } catch {
+      // keep the previous presence on a network blip
+    }
+  };
+  useEffect(() => {
+    if (!user) return;
+    loadPresence();
+    const poll = setInterval(loadPresence, 20000);
+    const tick = setInterval(() => setPresenceTick((t) => t + 1), 30000); // refresh "Active 5m ago" labels
+    const onVisible = () => !document.hidden && loadPresence();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(poll);
+      clearInterval(tick);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.email]);
 
   // Fetch messages when selected target changes
   const msgTargetRef = useRef<string>('');
@@ -734,45 +770,61 @@ function ChatHubContent() {
     }
   };
 
-  // Format last seen human readable
-  const formatLastSeen = (isoString?: string, isOnline?: boolean) => {
-    if (isOnline) return 'Active Now';
-    if (!isoString) return 'Offline';
+  // Online = heartbeat within the last 2.5 minutes (the stored isOnline flag can go stale)
+  const ONLINE_WINDOW_MS = 150 * 1000;
+  const nowMs = Date.now() + clockOffset;
+  const lastSeenMs = (m?: UserRecord | null) => {
+    if (!m) return 0;
+    const fromDirectory = m.lastSeen ? new Date(m.lastSeen).getTime() || 0 : 0;
+    return Math.max(fromDirectory, presence.get(m.email.toLowerCase()) || 0);
+  };
+  const isLive = (m?: UserRecord | null) => {
+    const t = lastSeenMs(m);
+    return t > 0 && nowMs - t <= ONLINE_WINDOW_MS;
+  };
 
-    const diffMs = Date.now() - new Date(isoString).getTime();
-    const diffSec = Math.floor(diffMs / 1000);
-    const diffMin = Math.floor(diffSec / 60);
+  // Human-readable last seen, Messenger style
+  const formatLastSeen = (m?: UserRecord | null) => {
+    if (!m) return 'Offline';
+    if (isLive(m)) return 'Active now';
+    const t = lastSeenMs(m);
+    if (!t) return 'Offline';
+    const diffMin = Math.floor((nowMs - t) / 60000);
     const diffHour = Math.floor(diffMin / 60);
     const diffDay = Math.floor(diffHour / 24);
-
-    if (diffMin < 2) return 'Active just now';
+    if (diffMin < 1) return 'Active just now';
     if (diffMin < 60) return `Active ${diffMin}m ago`;
     if (diffHour < 24) return `Active ${diffHour}h ago`;
     if (diffDay === 1) return 'Active yesterday';
     return `Active ${diffDay}d ago`;
   };
 
-  // Filtered members list (ALL registered users except current user)
-  const otherMembers = members.filter(m => m.email.toLowerCase() !== user?.email?.toLowerCase());
+  const matchesSearch = (m: UserRecord) => {
+    const q = search.toLowerCase();
+    return (
+      (m.name || '').toLowerCase().includes(q) ||
+      (m.username || '').toLowerCase().includes(q) ||
+      (m.department || '').toLowerCase().includes(q) ||
+      (m.email || '').toLowerCase().includes(q)
+    );
+  };
 
-  // Active members (online now or seen within 3 minutes)
-  const activeMembers = otherMembers.filter(m => 
-    Boolean(m.isOnline || (m.lastSeen && (Date.now() - new Date(m.lastSeen).getTime() < 3 * 60 * 1000)))
-  );
+  // Everyone except me, most recently active first (online people on top), like Messenger
+  const otherMembers = members
+    .filter(m => m.email.toLowerCase() !== user?.email?.toLowerCase())
+    .sort((a, b) => {
+      const la = isLive(a) ? 1 : 0;
+      const lb = isLive(b) ? 1 : 0;
+      return lb - la || lastSeenMs(b) - lastSeenMs(a) || (a.name || '').localeCompare(b.name || '');
+    });
 
-  const filteredActiveMembers = activeMembers.filter(m => 
-    (m.name || '').toLowerCase().includes(search.toLowerCase()) || 
-    (m.username || '').toLowerCase().includes(search.toLowerCase()) ||
-    (m.department || '').toLowerCase().includes(search.toLowerCase()) ||
-    (m.email || '').toLowerCase().includes(search.toLowerCase())
-  );
+  const activeMembers = otherMembers.filter(m => isLive(m));
+  const filteredActiveMembers = activeMembers.filter(matchesSearch);
+  const filteredMembers = otherMembers.filter(matchesSearch);
 
-  const filteredMembers = otherMembers.filter(m => 
-    (m.name || '').toLowerCase().includes(search.toLowerCase()) || 
-    (m.username || '').toLowerCase().includes(search.toLowerCase()) ||
-    (m.department || '').toLowerCase().includes(search.toLowerCase()) ||
-    (m.email || '').toLowerCase().includes(search.toLowerCase())
-  );
+  // Smooth re-ordering when someone comes online / goes offline
+  const shownForFlip = activeTab === 'active' ? filteredActiveMembers : activeTab === 'members' ? filteredMembers : [];
+  const listRef = useFlipList<HTMLDivElement>(`${activeTab}|${shownForFlip.map(m => m.id).join(',')}`);
 
   const filteredGroups = groups.filter(g =>
     (g.name || '').toLowerCase().includes(search.toLowerCase()) ||
@@ -880,7 +932,7 @@ function ChatHubContent() {
             </div>
 
             {/* Scrollable Directory List */}
-            <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-900/80">
+            <div ref={listRef} className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-900/80">
               {loading ? (
                 <div className="py-12">
                   <LuxuryLoader message="Loading team directory..." size="sm" />
@@ -900,6 +952,7 @@ function ChatHubContent() {
                     return (
                       <div
                         key={m.id}
+                        data-flip-key={m.id}
                         onClick={() => {
                           setSelectedMember(m);
                           setSelectedGroup(null);
@@ -977,10 +1030,12 @@ function ChatHubContent() {
                   filteredMembers.map(m => {
                     const isSelected = selectedMember?.id === m.id && !selectedGroup;
                     const isBlocked = currentDbUser?.blockedUsers?.includes(m.id);
+                    const live = isLive(m);
 
                     return (
                       <div
                         key={m.id}
+                        data-flip-key={m.id}
                         onClick={() => {
                           setSelectedMember(m);
                           setSelectedGroup(null);
@@ -1001,10 +1056,10 @@ function ChatHubContent() {
                               className="w-10 h-10 rounded-full object-cover ring-1 ring-slate-300 dark:ring-slate-700"
                             />
                             <span 
-                              className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white dark:border-slate-950 ${
-                                m.isOnline ? 'bg-emerald-400 animate-pulse' : 'bg-slate-400 dark:bg-slate-600'
+                              className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white dark:border-slate-950 transition-colors duration-500 ${
+                                live ? 'bg-emerald-400' : 'bg-slate-400 dark:bg-slate-600'
                               }`}
-                              title={m.isOnline ? 'Active Online' : 'Offline'}
+                              title={live ? 'Active now' : 'Offline'}
                             />
                           </div>
 
@@ -1021,8 +1076,8 @@ function ChatHubContent() {
                               {m.username || `@${m.email.split('@')[0]}`}
                             </p>
                             <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{m.department}</p>
-                            <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-mono">
-                              {formatLastSeen(m.lastSeen, m.isOnline)}
+                            <span className={`text-[10px] font-mono transition-colors duration-500 ${live ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-slate-500 dark:text-slate-400'}`}>
+                              {formatLastSeen(m)}
                             </span>
                           </div>
                         </div>
@@ -1155,7 +1210,7 @@ function ChatHubContent() {
                       />
                       {!selectedGroup && selectedMember && (
                         <span className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-slate-950 ${
-                          selectedMember.isOnline ? 'bg-emerald-400 animate-pulse' : 'bg-slate-600'
+                          isLive(selectedMember) ? 'bg-emerald-400' : 'bg-slate-600'
                         }`} />
                       )}
                     </div>
@@ -1181,8 +1236,8 @@ function ChatHubContent() {
                           <>
                             <span className="text-slate-400 text-[11px] truncate max-w-[110px] sm:max-w-none">{selectedMember?.department}</span>
                             <span className="text-slate-600 shrink-0">•</span>
-                            <span className={`font-mono text-[11px] font-medium truncate ${selectedMember?.isOnline ? 'text-emerald-400' : 'text-slate-400'}`}>
-                              {formatLastSeen(selectedMember?.lastSeen, selectedMember?.isOnline)}
+                            <span className={`font-mono text-[11px] font-medium truncate ${isLive(selectedMember) ? 'text-emerald-400' : 'text-slate-400'}`}>
+                              {formatLastSeen(selectedMember)}
                             </span>
                           </>
                         )}
