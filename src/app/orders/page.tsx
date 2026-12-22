@@ -19,7 +19,7 @@ import { useToast } from '@/context/ToastContext';
 import { OrderData } from '@/lib/types';
 import { getClientCache, setClientCache, clearClientCache } from '@/lib/clientCache';
 import { filterOrdersByDate, DateFilterType } from '@/lib/dateFilterUtils';
-import { downloadReceiptPng, downloadFullOrdersTableAsImage } from '@/lib/receiptGenerator';
+import { downloadReceiptPng, downloadFullOrdersTableAsImage } from '@/lib/receiptsLazy';
 import { summarizeOrderItems } from '@/lib/itemSummary';
 import { useLiveRefresh } from '@/lib/liveSync';
 import { LuxurySpinnerIcon } from '@/components/LuxuryLoader';

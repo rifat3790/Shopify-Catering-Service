@@ -21,7 +21,7 @@ import { useToast } from '@/context/ToastContext';
 import { OrderData, UserRecord } from '@/lib/types';
 import { getClientCache, setClientCache } from '@/lib/clientCache';
 import { filterOrdersByDate, DateFilterType } from '@/lib/dateFilterUtils';
-import { downloadReceiptPng, downloadFullOrdersTableAsImage } from '@/lib/receiptGenerator';
+import { downloadReceiptPng, downloadFullOrdersTableAsImage } from '@/lib/receiptsLazy';
 import { LuxurySpinnerIcon } from '@/components/LuxuryLoader';
 import { useTheme } from '@/context/ThemeContext';
 import Link from 'next/link';
