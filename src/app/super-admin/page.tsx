@@ -7,6 +7,7 @@ import LuxuryLoader, { LuxurySpinnerIcon } from '@/components/LuxuryLoader';
 import OrderControlCard from '@/components/OrderControlCard';
 import StorageMetricsCard from '@/components/StorageMetricsCard';
 import BackupCard from '@/components/BackupCard';
+import OrderItemsManager from '@/components/OrderItemsManager';
 import TelegramBotPanel from '@/components/TelegramBotPanel';
 import TelegramUsernamesCard from '@/components/TelegramUsernamesCard';
 import LuxuryDatePicker from '@/components/LuxuryDatePicker';
@@ -54,7 +55,8 @@ import {
   Smartphone,
   Monitor,
   ChevronRight,
-  Bot
+  Bot,
+  UtensilsCrossed
 } from 'lucide-react';
 import { useLiveRefresh } from '@/lib/liveSync';
 
@@ -75,7 +77,7 @@ function SuperAdminDashboardContent() {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [statusTab, setStatusTab] = useState<'all' | 'approved' | 'pending'>('all');
-  const [superTab, setSuperTab] = useState<'users' | 'storage' | 'permissions' | 'audit' | 'duties' | 'telegram'>('users');
+  const [superTab, setSuperTab] = useState<'users' | 'storage' | 'permissions' | 'audit' | 'duties' | 'telegram' | 'items'>('users');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -955,6 +957,18 @@ function SuperAdminDashboardContent() {
             </button>
 
             <button
+              onClick={() => setSuperTab('items')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+                superTab === 'items'
+                  ? 'bg-gradient-to-r from-emerald-500 to-amber-500 text-slate-950 shadow-md font-bold'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <UtensilsCrossed className="w-4 h-4" />
+              <span>{language === 'bn' ? 'অর্ডারের খাবার' : 'Order Items'}</span>
+            </button>
+
+            <button
               onClick={() => setSuperTab('telegram')}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
                 superTab === 'telegram'
@@ -968,7 +982,9 @@ function SuperAdminDashboardContent() {
             </button>
           </div>
 
-          {superTab === 'storage' ? (
+          {superTab === 'items' ? (
+            <OrderItemsManager />
+          ) : superTab === 'storage' ? (
             <div className="space-y-6">
               <StorageMetricsCard />
               <BackupCard />
