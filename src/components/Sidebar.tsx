@@ -221,18 +221,18 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
           onClick={() => setMobileOpen(false)}
           className="flex items-center gap-3 group"
         >
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-emerald-800 to-emerald-600 p-[2px] shadow-lg shadow-emerald-950/50 group-hover:scale-105 transition-transform duration-300">
-            <div className="w-full h-full bg-slate-950 rounded-[14px] flex items-center justify-center border border-amber-500/30">
-              <UtensilsCrossed className="w-5 h-5 text-amber-400 group-hover:rotate-12 transition-transform duration-300" />
+          <div className="brand-mark w-11 h-11 rounded-2xl p-[1.5px] group-hover:scale-105 transition-transform duration-300">
+            <div className="brand-mark-inner w-full h-full rounded-[14.5px] flex items-center justify-center">
+              <UtensilsCrossed className="brand-mark-icon w-5 h-5 group-hover:rotate-12 transition-transform duration-300" />
             </div>
           </div>
           <div>
             <div className="flex items-center gap-1.5">
-              <span className="font-serif text-lg font-bold tracking-tight bg-gradient-to-r from-emerald-400 via-amber-200 to-amber-400 bg-clip-text text-transparent">
+              <span className="brand-title font-serif text-lg font-bold tracking-tight">
                 Shopify Catering
               </span>
             </div>
-            <p className="text-[10px] text-emerald-400/80 font-medium tracking-wide">
+            <p className="brand-subtitle text-[10px] font-semibold uppercase tracking-[0.14em]">
               {language === 'bn' ? 'এক্সিকিউটিভ ফুড পোর্টাল' : 'Executive Enterprise Portal'}
             </p>
           </div>

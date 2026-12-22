@@ -280,3 +280,33 @@ html:not(.dark) .os-avatar .os-badge { border-color: #ffffff; }
 .sc-fade-in { animation: sc-fade-in 0.18s ease-out both; }
 .sc-pop-in { animation: sc-pop-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both; }
 @media (prefers-reduced-motion: reduce) { .sc-fade-in, .sc-pop-in { animation: none; } }
+
+
+/* ===== Brand mark & wordmark: follow the active theme in dark and light ===== */
+.brand-mark {
+  background-image: linear-gradient(140deg, var(--theme-primary, #10b981), var(--theme-accent, #f59e0b)) !important;
+  box-shadow: 0 8px 22px -10px rgba(var(--theme-primary-rgb, 16, 185, 129), 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04) !important;
+}
+.brand-mark-inner {
+  background-color: var(--theme-bg-card, #0b1120) !important;
+  background-image: radial-gradient(circle at 30% 20%, rgba(var(--theme-primary-rgb, 16, 185, 129), 0.22), transparent 65%) !important;
+}
+.brand-mark-icon { color: var(--theme-accent-light, #fbbf24) !important; }
+.brand-title {
+  background-image: linear-gradient(100deg, var(--theme-primary-light, #34d399) 0%, color-mix(in srgb, var(--theme-primary-light, #34d399) 45%, var(--theme-accent-light, #fcd34d)) 55%, var(--theme-accent-light, #fcd34d) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent !important;
+}
+.brand-subtitle { color: rgba(var(--theme-primary-rgb, 16, 185, 129), 0.85) !important; }
+
+.light-theme .brand-mark-inner {
+  background-color: #ffffff !important;
+  background-image: radial-gradient(circle at 30% 20%, rgba(var(--theme-primary-rgb), 0.12), transparent 70%) !important;
+}
+.light-theme .brand-mark-icon { color: var(--tl-primary-ink, #047857) !important; }
+.light-theme .brand-title {
+  background-image: linear-gradient(100deg, var(--tl-primary-ink, #047857) 0%, var(--tl-accent-ink, #b45309) 100%);
+}
+.light-theme .brand-subtitle { color: var(--tl-primary-ink, #047857) !important; opacity: 0.8; }

@@ -321,10 +321,10 @@ export function generateThemeCSS(
   let btnTo: string;
   if (isLight) {
     btnFrom = ensureContrast(primaryHex, '#ffffff', 4.6, '#000000');
-    btnTo = ensureContrast(mixHex(mixHex(btnFrom, accentHex, 0.28), '#000000', 0.1), '#ffffff', 4.6, '#000000');
+    btnTo = ensureContrast(mixHex(btnFrom, accentHex, 0.55), '#ffffff', 4.6, '#000000');
   } else {
     btnFrom = ensureContrast(mixHex(primaryHex, '#ffffff', 0.06), '#0b1020', 7, '#ffffff');
-    btnTo = ensureContrast(mixHex(primaryHex, accentHex, 0.32), '#0b1020', 7, '#ffffff');
+    btnTo = ensureContrast(mixHex(primaryHex, accentHex, 0.68), '#0b1020', 7, '#ffffff');
   }
   const btnFromRgb = hexToRgb(btnFrom).rgbString;
 
@@ -416,7 +416,7 @@ div[class*="from-slate-950"],
 section[class*="from-slate-950"],
 div[class*="from-slate-900"],
 section[class*="from-slate-900"] {
-  background-image: linear-gradient(135deg, rgba(var(--theme-primary-rgb), 0.07), var(--tl-surface) 55%, rgba(var(--theme-accent-rgb), 0.05)) !important;
+  background-image: linear-gradient(135deg, rgba(var(--theme-primary-rgb), 0.09), var(--tl-surface) 52%, rgba(var(--theme-accent-rgb), 0.08)) !important;
   background-color: var(--tl-surface) !important;
   border-color: #e2e8f0 !important;
 }
@@ -872,7 +872,7 @@ div[class*="from-emerald-950"],
 section[class*="from-emerald-950"],
 header[class*="from-emerald-950"] {
   background-color: var(--theme-bg-card, #0b1120) !important;
-  background-image: linear-gradient(135deg, rgba(var(--theme-primary-rgb), 0.13), var(--theme-bg-card, #0b1120) 55%, rgba(var(--theme-accent-rgb), 0.07)) !important;
+  background-image: linear-gradient(135deg, rgba(var(--theme-primary-rgb), 0.17), var(--theme-bg-card, #0b1120) 52%, rgba(var(--theme-accent-rgb), 0.11)) !important;
 }
 
 /* Sidebar User Profile Card in Dark Mode */
@@ -936,7 +936,7 @@ a[class*="to-teal-"] {
 
 button[class*="via-"],
 a[class*="via-"] {
-  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to) !important;
+  --tw-gradient-stops: var(--tw-gradient-from), color-mix(in srgb, var(--theme-btn-from) 50%, var(--theme-btn-to)) var(--tw-gradient-via-position), var(--tw-gradient-to) !important;
 }
 
 /* High contrast text on bright luxury gradients in all themes */
