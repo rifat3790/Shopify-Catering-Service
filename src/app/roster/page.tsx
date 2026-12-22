@@ -8,6 +8,7 @@ import LuxurySelect from '@/components/LuxurySelect';
 import LoadErrorBanner from '@/components/LoadErrorBanner';
 import ConfirmModal from '@/components/ConfirmModal';
 import AvailabilityManager, { formatRange } from '@/components/roster/AvailabilityManager';
+import DutySwapPanel from '@/components/roster/DutySwapPanel';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
@@ -258,6 +259,19 @@ function RosterPageContent() {
   const me = data?.me || (user?.email || '').toLowerCase();
   const myQueue = data?.queue.find((q) => q.email === me);
   const myPending = (data?.days || []).filter((d) => d.kind === 'suggested' && d.suggestion?.email === me);
+  // My upcoming turns (assigned or scheduled, not yet completed): candidates for a swap
+  const mySwapDates = useMemo(
+    () =>
+      (data?.days || [])
+        .filter((d) => d.date >= (data?.today || ''))
+        .filter((d) =>
+          d.duty
+            ? d.duty.assignedUserEmail === me && d.duty.status !== 'completed'
+            : d.kind === 'suggested' && d.suggestion?.email === me
+        )
+        .map((d) => d.date),
+    [data, me]
+  );
   const wd = (i: number) => (bn ? WEEKDAYS_BN : WEEKDAYS_EN)[i];
   const holidayOn = (date: string) => data?.config.holidays.find((h) => h.date === date);
   // Holidays inside the shown round (they have no duty, so they are not part of `days`)
@@ -568,6 +582,21 @@ function RosterPageContent() {
                 ))}
                 <span className="text-[10px] text-slate-400 ml-auto">{bn ? 'পরিবর্তনের জন্য অ্যাডমিনকে বলুন' : 'Ask an admin to change this'}</span>
               </div>
+            )}
+
+            {/* Duty swaps: ask a teammate, they agree, an admin approves */}
+            {data && (
+              <DutySwapPanel
+                me={me}
+                canManage={data.canManage}
+                myDates={mySwapDates}
+                members={data.members}
+                formatDate={(d) => {
+                  const day = data.days.find((x) => x.date === d);
+                  return day ? `${wd(day.weekday)}, ${prettyDate(d)}` : prettyDate(d);
+                }}
+                onChanged={() => load()}
+              />
             )}
 
             {/* Pending suggestions for me */}
