@@ -56,6 +56,7 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [internalOrderOpen, setInternalOrderOpen] = useState(false);
+  const [closedPromptOpen, setClosedPromptOpen] = useState(false);
   const [routePerms, setRoutePerms] = useState<RoutePermissions>(() => {
     return getClientCache<RoutePermissions>('route_perms') || DEFAULT_ROUTE_PERMISSIONS;
   });
@@ -181,7 +182,6 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
   // Decided from cached settings + live clock: never shows "open" for a moment after a refresh
   const orderAccess = useOrderAccess();
   const isOrderAllowedForMe = orderAccess.ready && orderAccess.allowed;
-  const canRequestOrder = orderAccess.ready && orderAccess.canRequest;
 
   const handleOrderClick = () => {
     if (!orderAccess.ready) return;
@@ -193,7 +193,16 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
       );
       return;
     }
+    // Closed for me, but a request is possible: explain first, then open the order form in request mode
+    if (!orderAccess.allowed) {
+      setMobileOpen(false);
+      setClosedPromptOpen(true);
+      return;
+    }
+    openOrderForm();
+  };
 
+  const openOrderForm = () => {
     if (onOpenNewOrder) {
       onOpenNewOrder();
     } else {
@@ -325,8 +334,6 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
                 ? 'bg-slate-900 border border-slate-700 text-slate-400 cursor-wait'
                 : isOrderAllowedForMe
                 ? 'bg-gradient-to-r from-emerald-500 via-emerald-400 to-amber-500 hover:from-emerald-400 hover:to-amber-400 text-slate-950 font-bold shadow-emerald-950/40 hover:scale-[1.02] active:scale-[0.98]'
-                : canRequestOrder
-                ? 'bg-amber-500/10 border border-amber-500/50 text-amber-300 hover:bg-amber-500/20 hover:border-amber-400'
                 : 'bg-slate-900 border border-rose-500/40 text-rose-300 hover:bg-slate-850 hover:border-rose-400'
             }`}
           >
@@ -334,11 +341,6 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
                 <span>{language === 'bn' ? 'যাচাই করা হচ্ছে…' : 'Checking…'}</span>
-              </>
-            ) : canRequestOrder ? (
-              <>
-                <Send className="w-4 h-4 text-amber-400" />
-                <span>{language === 'bn' ? 'অর্ডার রিকোয়েস্ট পাঠান' : 'Request an Order'}</span>
               </>
             ) : isOrderAllowedForMe ? (
               <>
@@ -479,6 +481,67 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
 
   return (
     <>
+      {/* Orders closed: offer to send a request to the super admin */}
+      {closedPromptOpen && (
+        <div
+          className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 sc-fade-in"
+          onClick={() => setClosedPromptOpen(false)}
+          onKeyDown={(e) => e.key === 'Escape' && setClosedPromptOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="orders-closed-title"
+        >
+          <div
+            className="sc-pop-in w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-rose-500/30 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="relative px-6 pt-7 pb-5 text-center bg-gradient-to-b from-rose-500/10 to-transparent">
+              <div className="mx-auto w-14 h-14 rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center">
+                <Lock className="w-7 h-7 text-rose-500" />
+              </div>
+              <h2 id="orders-closed-title" className="mt-4 text-lg font-extrabold text-slate-900 dark:text-white">
+                {language === 'bn' ? 'আজকের অর্ডার বন্ধ হয়ে গেছে' : "Today's ordering is closed"}
+              </h2>
+              <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                {(language === 'bn' ? orderAccess.evaluation?.messageBn : orderAccess.evaluation?.messageEn) ||
+                  (language === 'bn' ? 'অর্ডারের নির্ধারিত সময় শেষ হয়ে গেছে।' : 'The daily order cutoff has passed.')}
+              </p>
+            </div>
+            <div className="px-6 pb-2">
+              <div className="rounded-2xl border border-amber-500/30 bg-amber-500/[0.07] p-4 flex gap-3">
+                <Send className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+                <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                  {language === 'bn'
+                    ? 'এখনও অর্ডার করতে চাইলে সুপার অ্যাডমিনের কাছে একটি রিকোয়েস্ট পাঠাতে পারেন। অনুমোদন হলে অর্ডারটি তৈরি হবে এবং আপনাকে জানানো হবে।'
+                    : 'If you still need to order, you can send a request to the super admin. Your order is placed once it is approved, and you will be notified either way.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-col-reverse sm:flex-row gap-2 px-6 py-5">
+              <button
+                type="button"
+                onClick={() => setClosedPromptOpen(false)}
+                className="flex-1 px-4 py-2.5 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                {language === 'bn' ? 'ঠিক আছে' : 'Not now'}
+              </button>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => {
+                  setClosedPromptOpen(false);
+                  openOrderForm();
+                }}
+                className="flex-1 px-4 py-2.5 rounded-xl text-xs font-bold bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 flex items-center justify-center gap-2 shadow-lg shadow-amber-900/20 transition-all hover:scale-[1.02] active:scale-[0.98]"
+              >
+                <Send className="w-4 h-4" />
+                {language === 'bn' ? 'সুপার অ্যাডমিনকে রিকোয়েস্ট পাঠান' : 'Request from super admin'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Desktop Persistent Sidebar */}
       <aside className="sidebar-aside hidden lg:block w-72 shrink-0 h-dvh sticky top-0 z-40">
         {content}
