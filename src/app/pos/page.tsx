@@ -288,7 +288,7 @@ function PosPageContent() {
               />
             </div>
             <button type="submit" className="px-4 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-amber-600 text-white font-bold text-xs shadow-xs hover:scale-105 transition-all">
-              Add to Register
+              {language === 'bn' ? 'রেজিস্টারে যোগ করুন' : 'Add to Register'}
             </button>
           </form>
         )}
@@ -554,7 +554,7 @@ function PosPageContent() {
                           onClick={() => setTenderedCash(totalBill)}
                           className="py-2 rounded-xl text-[11px] font-bold bg-emerald-50 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/40 hover:bg-emerald-100 dark:hover:bg-emerald-500/30 transition-all shadow-xs"
                         >
-                          Exact (সমান)
+                          {language === 'bn' ? 'সমান' : 'Exact'}
                         </button>
                       </div>
                     </div>
@@ -629,7 +629,7 @@ function PosPageContent() {
                 {loading ? (
                   <>
                     <LuxurySpinnerIcon size="xs" />
-                    <span>Saving Order & Printing...</span>
+                    <span>{language === 'bn' ? 'অর্ডার সেভ ও প্রিন্ট হচ্ছে...' : 'Saving Order & Printing...'}</span>
                   </>
                 ) : (
                   <>

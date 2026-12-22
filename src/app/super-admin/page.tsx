@@ -358,9 +358,9 @@ function SuperAdminDashboardContent() {
           });
           toast.success(
             manageMode === 'due'
-              ? `${balanceModalUser.name}-এর বকেয়া হিসাব সফলভাবে আপডেট হয়েছে!`
-              : `${balanceModalUser.name}-এর ব্যালেন্স সফলভাবে আপডেট হয়েছে!`,
-            'Updated'
+              ? (language === 'bn' ? `${balanceModalUser.name}-এর বকেয়া হিসাব সফলভাবে আপডেট হয়েছে!` : `${balanceModalUser.name}'s due was updated successfully!`)
+              : (language === 'bn' ? `${balanceModalUser.name}-এর ব্যালেন্স সফলভাবে আপডেট হয়েছে!` : `${balanceModalUser.name}'s balance was updated successfully!`),
+            (language === 'bn' ? 'আপডেট হয়েছে' : 'Updated')
           );
         } else {
           fetchUsers();
@@ -789,7 +789,7 @@ function SuperAdminDashboardContent() {
               </div>
               <p className="text-sm font-bold text-white flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span>Add / Deduct / Edit Active</span>
+                <span>{language === 'bn' ? 'যোগ / কর্তন / এডিট চালু' : 'Add / Deduct / Edit Active'}</span>
               </p>
               <p className="text-[11px] text-slate-400 mt-1">Full Admin Privileges</p>
             </div>
@@ -805,7 +805,7 @@ function SuperAdminDashboardContent() {
                   </div>
                   <div>
                     <h3 className="font-serif font-bold text-white text-base flex items-center gap-2">
-                      <span>Pending Password Reset Requests</span>
+                      <span>{language === 'bn' ? 'পাসওয়ার্ড রিসেট রিকোয়েস্ট (অপেক্ষমাণ)' : 'Pending Password Reset Requests'}</span>
                       <span className="px-2 py-0.5 rounded-full text-[10px] bg-rose-600 text-white font-bold animate-pulse">
                         {resetRequests.length} Waiting
                       </span>
@@ -821,7 +821,7 @@ function SuperAdminDashboardContent() {
                   className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 flex items-center gap-1.5 self-start sm:self-auto"
                 >
                   <RefreshCw className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Refresh Codes</span>
+                  <span>{language === 'bn' ? 'কোড রিফ্রেশ করুন' : 'Refresh Codes'}</span>
                 </button>
               </div>
 
@@ -833,7 +833,7 @@ function SuperAdminDashboardContent() {
                   >
                     <div className="flex items-center justify-between">
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                        OTP Active
+                        {language === 'bn' ? 'OTP সক্রিয়' : 'OTP Active'}
                       </span>
                       <span className="text-[10px] text-slate-500 font-mono">
                         {new Date(req.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -848,7 +848,7 @@ function SuperAdminDashboardContent() {
                     <div className="bg-slate-900 border border-amber-500/60 rounded-xl p-3 flex items-center justify-between">
                       <div>
                         <p className="text-[10px] text-amber-400 font-semibold uppercase tracking-wider">
-                          Verification Code
+                          {language === 'bn' ? 'ভেরিফিকেশন কোড' : 'Verification Code'}
                         </p>
                         <p className="text-xl font-mono font-extrabold text-amber-300 tracking-widest">
                           {req.code}
@@ -866,7 +866,7 @@ function SuperAdminDashboardContent() {
                         ) : (
                           <>
                             <Copy className="w-3.5 h-3.5" />
-                            <span>Copy</span>
+                            <span>{language === 'bn' ? 'কপি' : 'Copy'}</span>
                           </>
                         )}
                       </button>
@@ -881,7 +881,7 @@ function SuperAdminDashboardContent() {
                         onClick={() => handleCancelReset(req.id)}
                         className="text-rose-400 hover:text-rose-300 font-semibold hover:underline"
                       >
-                        Cancel
+                        {language === 'bn' ? 'বাতিল' : 'Cancel'}
                       </button>
                     </div>
                   </div>
@@ -1012,7 +1012,7 @@ function SuperAdminDashboardContent() {
                       className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 via-emerald-500 to-amber-600 hover:from-emerald-500 hover:to-amber-500 text-slate-950 font-bold text-xs shadow-lg transition-all flex items-center gap-2 hover:scale-105"
                     >
                       {savingPerms ? (
-                        <span>Saving...</span>
+                        <span>{language === 'bn' ? 'সেভ হচ্ছে...' : 'Saving...'}</span>
                       ) : (
                         <>
                           <Check className="w-4 h-4" />
@@ -1036,14 +1036,14 @@ function SuperAdminDashboardContent() {
                     </thead>
                     <tbody className="divide-y divide-slate-800/60 text-slate-300">
                       {[
-                        { path: '/menu', name: 'Digital Menu', desc: 'ক্যাটারিং মেনু ক্যাটালগ ও খাবার' },
-                        { path: '/orders', name: 'Order Details', desc: 'সকল অর্ডারের হিস্টোরি ও রসিদ ডাউনলোড' },
-                        { path: '/chat', name: 'Team & Voice Chat', desc: 'টিম মেসেজিং, গ্রুপ চ্যাট ও ভয়েস কল' },
-                        { path: '/tracker', name: 'Live Ledger Tracker', desc: 'রিয়েল-টাইম অর্ডার ট্র্যাকার' },
-                        { path: '/members', name: 'Team Directory', desc: 'টিম মেম্বার লিস্ট ও ব্যালেন্স ওভারভিউ' },
-                        { path: '/pos', name: 'Express POS', desc: 'কাউন্টার ক্যাশ সেলস' },
-                        { path: '/user', name: 'My Catering Hub', desc: 'ইউজার পার্সোনাল ড্যাশবোর্ড ও ওয়ালেট' },
-                        { path: '/admin', name: 'Admin Kitchen', desc: 'কিচেন অর্ডার ম্যানেজমেন্ট' },
+                        { path: '/menu', name: 'Digital Menu', desc: 'ক্যাটারিং মেনু ক্যাটালগ ও খাবার', descEn: 'Catering menu catalog and dishes' },
+                        { path: '/orders', name: 'Order Details', desc: 'সকল অর্ডারের হিস্টোরি ও রসিদ ডাউনলোড', descEn: 'Full order history and receipt downloads' },
+                        { path: '/chat', name: 'Team & Voice Chat', desc: 'টিম মেসেজিং, গ্রুপ চ্যাট ও ভয়েস কল', descEn: 'Team messaging, group chat and voice calls' },
+                        { path: '/tracker', name: 'Live Ledger Tracker', desc: 'রিয়েল-টাইম অর্ডার ট্র্যাকার', descEn: 'Real-time order tracker' },
+                        { path: '/members', name: 'Team Directory', desc: 'টিম মেম্বার লিস্ট ও ব্যালেন্স ওভারভিউ', descEn: 'Team member list and balance overview' },
+                        { path: '/pos', name: 'Express POS', desc: 'কাউন্টার ক্যাশ সেলস', descEn: 'Counter cash sales' },
+                        { path: '/user', name: 'My Catering Hub', desc: 'ইউজার পার্সোনাল ড্যাশবোর্ড ও ওয়ালেট', descEn: 'Personal user dashboard and wallet' },
+                        { path: '/admin', name: 'Admin Kitchen', desc: 'কিচেন অর্ডার ম্যানেজমেন্ট', descEn: 'Kitchen order management' },
                       ].map((r) => {
                         const adminAllowed = (routePerms.admin || []).includes(r.path);
                         const userAllowed = (routePerms.user || []).includes(r.path);
@@ -1052,7 +1052,7 @@ function SuperAdminDashboardContent() {
                           <tr key={r.path} className="hover:bg-slate-800/30">
                             <td className="px-4 py-3 font-semibold text-white">
                               <p>{r.name}</p>
-                              <p className="text-[10px] text-slate-400 font-normal">{r.desc}</p>
+                              <p className="text-[10px] text-slate-400 font-normal">{language === 'bn' ? r.desc : r.descEn}</p>
                             </td>
                             <td className="px-4 py-3 font-mono text-amber-300 text-[11px]">{r.path}</td>
                             <td className="px-4 py-3 text-center">
@@ -1132,7 +1132,7 @@ function SuperAdminDashboardContent() {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 shadow-lg">
                   <div className="flex items-center justify-between text-xs text-slate-400 uppercase tracking-wider mb-2">
-                    <span>Total Events</span>
+                    <span>{language === 'bn' ? 'মোট ইভেন্ট' : 'Total Events'}</span>
                     <Activity className="w-4 h-4 text-sky-400" />
                   </div>
                   <p className="text-2xl font-bold font-mono text-white">{auditLogs.length}</p>
@@ -1141,7 +1141,7 @@ function SuperAdminDashboardContent() {
 
                 <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 shadow-lg">
                   <div className="flex items-center justify-between text-xs text-slate-400 uppercase tracking-wider mb-2">
-                    <span>Active Members</span>
+                    <span>{language === 'bn' ? 'সক্রিয় মেম্বার' : 'Active Members'}</span>
                     <Users className="w-4 h-4 text-emerald-400" />
                   </div>
                   <p className="text-2xl font-bold font-mono text-emerald-400">
@@ -1152,7 +1152,7 @@ function SuperAdminDashboardContent() {
 
                 <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 shadow-lg">
                   <div className="flex items-center justify-between text-xs text-slate-400 uppercase tracking-wider mb-2">
-                    <span>Most Visited</span>
+                    <span>{language === 'bn' ? 'সবচেয়ে বেশি ভিজিট' : 'Most Visited'}</span>
                     <Eye className="w-4 h-4 text-amber-400" />
                   </div>
                   <p className="text-lg font-bold font-mono text-amber-300 truncate">
@@ -1168,7 +1168,7 @@ function SuperAdminDashboardContent() {
 
                 <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 shadow-lg">
                   <div className="flex items-center justify-between text-xs text-slate-400 uppercase tracking-wider mb-2">
-                    <span>Last Telemetry</span>
+                    <span>{language === 'bn' ? 'সর্বশেষ কার্যকলাপ' : 'Last Telemetry'}</span>
                     <Clock className="w-4 h-4 text-purple-400" />
                   </div>
                   <p className="text-sm font-bold font-mono text-purple-300 truncate">
@@ -1436,7 +1436,7 @@ function SuperAdminDashboardContent() {
                       type="text"
                       value={dutyInstructions}
                       onChange={e => setDutyInstructions(e.target.value)}
-                      placeholder="টাকা কালেকশন, নাস্তা ক্রয় এবং সকল মেম্বারদের মাঝে যথাসময়ে পরিবেশন করুন।"
+                      placeholder={language === 'bn' ? 'টাকা কালেকশন, নাস্তা ক্রয় এবং সকল মেম্বারদের মাঝে যথাসময়ে পরিবেশন করুন।' : 'Collect money, buy snacks and serve all members on time.'}
                       className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
                     />
                   </div>
@@ -1457,7 +1457,7 @@ function SuperAdminDashboardContent() {
                   <table className="w-full min-w-[850px] text-left border-collapse text-xs">
                     <thead>
                       <tr className="bg-slate-950/60 border-b border-slate-800 text-slate-400 font-semibold uppercase tracking-wider">
-                        <th className="py-3 px-4 sm:px-6">Date (তারিখ)</th>
+                        <th className="py-3 px-4 sm:px-6">{language === 'bn' ? 'তারিখ' : 'Date'}</th>
                         <th className="py-3 px-4 sm:px-6">In-Charge Member</th>
                         <th className="py-3 px-4 sm:px-6">Contact / Phone</th>
                         <th className="py-3 px-4 sm:px-6 text-center">Status</th>
@@ -1494,7 +1494,7 @@ function SuperAdminDashboardContent() {
                                   </span>
                                   {isToday && (
                                     <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-500 text-slate-950">
-                                      TODAY
+                                      {language === 'bn' ? 'আজ' : 'TODAY'}
                                     </span>
                                   )}
                                 </div>
@@ -1547,12 +1547,12 @@ function SuperAdminDashboardContent() {
                                 {duty.acknowledged ? (
                                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 inline-flex items-center gap-1">
                                     <Check className="w-3 h-3" />
-                                    <span>Accepted</span>
+                                    <span>{language === 'bn' ? 'গৃহীত' : 'Accepted'}</span>
                                   </span>
                                 ) : (
                                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 inline-flex items-center gap-1">
                                     <Clock className="w-3 h-3" />
-                                    <span>Pending</span>
+                                    <span>{language === 'bn' ? 'অপেক্ষমাণ' : 'Pending'}</span>
                                   </span>
                                 )}
                               </td>
@@ -1795,21 +1795,21 @@ function SuperAdminDashboardContent() {
                             className="py-1 px-2 rounded-lg bg-emerald-950 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/60 text-xs font-semibold flex items-center justify-center gap-0.5"
                           >
                             <PlusCircle className="w-3 h-3" />
-                            <span>Add</span>
+                            <span>{language === 'bn' ? 'যোগ' : 'Add'}</span>
                           </button>
                           <button
                             onClick={() => openBalanceModal(u, 'deduct')}
                             className="py-1 px-2 rounded-lg bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-800/60 text-xs font-semibold flex items-center justify-center gap-0.5"
                           >
                             <MinusCircle className="w-3 h-3" />
-                            <span>Deduct</span>
+                            <span>{language === 'bn' ? 'কর্তন' : 'Deduct'}</span>
                           </button>
                           <button
                             onClick={() => openBalanceModal(u, 'set')}
                             className="py-1 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 text-xs font-semibold flex items-center justify-center gap-0.5"
                           >
                             <Edit3 className="w-3 h-3" />
-                            <span>Edit</span>
+                            <span>{language === 'bn' ? 'এডিট' : 'Edit'}</span>
                           </button>
                         </div>
                       </div>
@@ -1828,7 +1828,7 @@ function SuperAdminDashboardContent() {
                     <th className="py-3.5 px-4 sm:px-6">Department</th>
                     <th className="py-3.5 px-4 sm:px-6 text-right">Catering Balance (৳)</th>
                     <th className="py-3.5 px-4 sm:px-6 text-right">Lifetime Spent (৳)</th>
-                    <th className="py-3.5 px-4 sm:px-6 text-center">Assigned Role (রোল)</th>
+                    <th className="py-3.5 px-4 sm:px-6 text-center">{language === 'bn' ? 'রোল' : 'Assigned Role'}</th>
                     <th className="py-3.5 px-4 sm:px-6 text-right whitespace-nowrap">Manage Balance & Actions</th>
                   </tr>
                 </thead>
@@ -1884,7 +1884,7 @@ function SuperAdminDashboardContent() {
                                   )}
                                   {u.status === 'pending' && (
                                     <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 animate-pulse">
-                                      Pending Approval
+                                      {language === 'bn' ? 'অনুমোদনের অপেক্ষায়' : 'Pending Approval'}
                                     </span>
                                   )}
                                 </div>
@@ -1954,7 +1954,7 @@ function SuperAdminDashboardContent() {
                                 className="px-2.5 py-1 rounded-lg bg-emerald-950 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/60 text-xs font-semibold transition-colors inline-flex items-center gap-1"
                               >
                                 <PlusCircle className="w-3.5 h-3.5" />
-                                <span>Add</span>
+                                <span>{language === 'bn' ? 'যোগ' : 'Add'}</span>
                               </button>
 
                               <button
@@ -1963,7 +1963,7 @@ function SuperAdminDashboardContent() {
                                 className="px-2.5 py-1 rounded-lg bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-800/60 text-xs font-semibold transition-colors inline-flex items-center gap-1"
                               >
                                 <MinusCircle className="w-3.5 h-3.5" />
-                                <span>Deduct</span>
+                                <span>{language === 'bn' ? 'কর্তন' : 'Deduct'}</span>
                               </button>
 
                               <button
@@ -1972,7 +1972,7 @@ function SuperAdminDashboardContent() {
                                 className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 text-xs font-semibold transition-colors inline-flex items-center gap-1"
                               >
                                 <Edit3 className="w-3.5 h-3.5" />
-                                <span>Edit</span>
+                                <span>{language === 'bn' ? 'এডিট' : 'Edit'}</span>
                               </button>
 
                               {/* Delete Member Action Button */}
@@ -2060,14 +2060,14 @@ function SuperAdminDashboardContent() {
 
             <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
               <p className="text-xs text-slate-300">
-                গ্রাহক: <strong className="text-amber-300">{balanceModalUser.name}</strong> ({balanceModalUser.email})
+                {language === 'bn' ? 'গ্রাহক:' : 'Customer:'} <strong className="text-amber-300">{balanceModalUser.name}</strong> ({balanceModalUser.email})
               </p>
               <div className="flex items-center justify-between text-xs pt-1">
                 <span className="text-slate-400">
-                  বর্তমান ব্যালেন্স: <span className="font-mono font-bold text-emerald-400">৳{(balanceModalUser.balance || 0).toFixed(2)}</span>
+                  {language === 'bn' ? 'বর্তমান ব্যালেন্স:' : 'Current balance:'} <span className="font-mono font-bold text-emerald-400">৳{(balanceModalUser.balance || 0).toFixed(2)}</span>
                 </span>
                 <span className="text-slate-400">
-                  বকেয়া: <span className="font-mono font-bold text-rose-400">৳{(Number(balanceModalUser.currentDue) || 0).toFixed(2)}</span>
+                  {language === 'bn' ? 'বকেয়া:' : 'Due:'} <span className="font-mono font-bold text-rose-400">৳{(Number(balanceModalUser.currentDue) || 0).toFixed(2)}</span>
                 </span>
               </div>
             </div>
@@ -2085,7 +2085,7 @@ function SuperAdminDashboardContent() {
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    + যোগ (Add)
+                    {language === 'bn' ? '+ যোগ' : '+ Add'}
                   </button>
 
                   <button
@@ -2097,7 +2097,7 @@ function SuperAdminDashboardContent() {
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    - কর্তন (Deduct)
+                    {language === 'bn' ? '- কর্তন' : '- Deduct'}
                   </button>
 
                   <button
@@ -2112,7 +2112,7 @@ function SuperAdminDashboardContent() {
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    ✏️ এডিট (Set)
+                    {language === 'bn' ? '✏️ এডিট' : '✏️ Edit'}
                   </button>
                 </div>
 
@@ -2120,8 +2120,8 @@ function SuperAdminDashboardContent() {
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">
                       {balanceAction === 'add' 
-                        ? 'কত টাকা যোগ করতে চান? (BDT ৳)' 
-                        : (balanceAction === 'deduct' ? 'কত টাকা কর্তন করতে চান? (BDT ৳)' : 'নতুন মোট ব্যালেন্স কত নির্ধারণ করতে চান? (BDT ৳)')}
+                        ? (language === 'bn' ? 'কত টাকা যোগ করতে চান? (BDT ৳)' : 'How much do you want to add? (BDT ৳)') 
+                        : (balanceAction === 'deduct' ? (language === 'bn' ? 'কত টাকা কর্তন করতে চান? (BDT ৳)' : 'How much do you want to deduct? (BDT ৳)') : (language === 'bn' ? 'নতুন মোট ব্যালেন্স কত নির্ধারণ করতে চান? (BDT ৳)' : 'What should the new total balance be? (BDT ৳)'))}
                     </label>
 
                     {balanceAction !== 'set' && (
@@ -2152,7 +2152,7 @@ function SuperAdminDashboardContent() {
                   </div>
 
                   <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center justify-between text-xs">
-                    <span className="text-slate-400">নতুন ব্যালেন্স দাঁড়াবে:</span>
+                    <span className="text-slate-400">{language === 'bn' ? 'নতুন ব্যালেন্স দাঁড়াবে:' : 'New balance will be:'}</span>
                     <span className="font-mono font-bold text-amber-300 text-sm">
                       ৳{balanceAction === 'add' 
                         ? (balanceModalUser.balance + Number(balanceAmount)).toFixed(2)
@@ -2168,7 +2168,7 @@ function SuperAdminDashboardContent() {
                       onClick={() => setBalanceModalUser(null)}
                       className="px-4 py-2 rounded-xl bg-slate-800 text-xs text-slate-300"
                     >
-                      বাতিল
+                      {language === 'bn' ? 'বাতিল' : 'Cancel'}
                     </button>
                     <button
                       type="submit"
@@ -2179,7 +2179,7 @@ function SuperAdminDashboardContent() {
                           : 'bg-gradient-to-r from-emerald-600 to-amber-600 text-slate-950 font-bold'
                       }`}
                     >
-                      {savingBalance ? 'Saving...' : balanceAction === 'add' ? 'ব্যালেন্স যোগ করুন' : (balanceAction === 'deduct' ? 'ব্যালেন্স কর্তন করুন' : 'ব্যালেন্স পরিবর্তন করুন')}
+                      {savingBalance ? (language === 'bn' ? 'সেভ হচ্ছে...' : 'Saving...') : balanceAction === 'add' ? (language === 'bn' ? 'ব্যালেন্স যোগ করুন' : 'Add Balance') : (balanceAction === 'deduct' ? (language === 'bn' ? 'ব্যালেন্স কর্তন করুন' : 'Deduct Balance') : (language === 'bn' ? 'ব্যালেন্স পরিবর্তন করুন' : 'Update Balance'))}
                     </button>
                   </div>
                 </form>
@@ -2200,7 +2200,7 @@ function SuperAdminDashboardContent() {
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    ✏️ সেট (Set)
+                    {language === 'bn' ? '✏️ সেট' : '✏️ Set'}
                   </button>
 
                   <button
@@ -2212,7 +2212,7 @@ function SuperAdminDashboardContent() {
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    + যোগ (Add)
+                    {language === 'bn' ? '+ যোগ' : '+ Add'}
                   </button>
 
                   <button
@@ -2224,7 +2224,7 @@ function SuperAdminDashboardContent() {
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    - পরিশোধ
+                    {language === 'bn' ? '- পরিশোধ' : '- Pay Off'}
                   </button>
 
                   <button
@@ -2239,7 +2239,7 @@ function SuperAdminDashboardContent() {
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    ✅ ক্লিয়ার
+                    {language === 'bn' ? '✅ ক্লিয়ার' : '✅ Clear'}
                   </button>
                 </div>
 
@@ -2248,8 +2248,8 @@ function SuperAdminDashboardContent() {
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">
                         {dueAction === 'set'
-                          ? 'নতুন বকেয়া কত নির্ধারণ করতে চান? (BDT ৳)'
-                          : (dueAction === 'add' ? 'কত টাকা বকেয়া যোগ করতে চান? (BDT ৳)' : 'কত টাকা বকেয়া পরিশোধ/কমাতে চান? (BDT ৳)')}
+                          ? (language === 'bn' ? 'নতুন বকেয়া কত নির্ধারণ করতে চান? (BDT ৳)' : 'What should the new due be? (BDT ৳)')
+                          : (dueAction === 'add' ? (language === 'bn' ? 'কত টাকা বকেয়া যোগ করতে চান? (BDT ৳)' : 'How much due do you want to add? (BDT ৳)') : (language === 'bn' ? 'কত টাকা বকেয়া পরিশোধ/কমাতে চান? (BDT ৳)' : 'How much due do you want to pay off / reduce? (BDT ৳)'))}
                       </label>
 
                       {dueAction !== 'set' && (
@@ -2282,16 +2282,16 @@ function SuperAdminDashboardContent() {
                     <div className="p-4 rounded-2xl bg-teal-500/10 border border-teal-500/30 text-teal-300 text-xs">
                       <p className="font-bold flex items-center gap-1.5">
                         <CheckCircle className="w-4 h-4 text-teal-400" />
-                        <span>বকেয়া সম্পূর্ণ পরিশোধ / ক্লিয়ার (৳0.00)</span>
+                        <span>{language === 'bn' ? 'বকেয়া সম্পূর্ণ পরিশোধ / ক্লিয়ার (৳0.00)' : 'Fully pay off / clear due (৳0.00)'}</span>
                       </p>
                       <p className="mt-1 text-[11px] text-teal-400/90">
-                        এই মেম্বারের বকেয়া পাওনা সম্পূর্ণ মুছে দিয়ে ৳০.০০ করা হবে।
+                        {language === 'bn' ? 'এই মেম্বারের বকেয়া পাওনা সম্পূর্ণ মুছে দিয়ে ৳০.০০ করা হবে।' : 'This member\'s outstanding due will be cleared to ৳0.00.'}
                       </p>
                     </div>
                   )}
 
                   <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center justify-between text-xs">
-                    <span className="text-slate-400">নতুন বকেয়া দাঁড়াবে:</span>
+                    <span className="text-slate-400">{language === 'bn' ? 'নতুন বকেয়া দাঁড়াবে:' : 'New due will be:'}</span>
                     <span className="font-mono font-bold text-rose-400 text-sm">
                       ৳{dueAction === 'clear' 
                         ? '0.00' 
@@ -2309,14 +2309,14 @@ function SuperAdminDashboardContent() {
                       onClick={() => setBalanceModalUser(null)}
                       className="px-4 py-2 rounded-xl bg-slate-800 text-xs text-slate-300"
                     >
-                      বাতিল
+                      {language === 'bn' ? 'বাতিল' : 'Cancel'}
                     </button>
                     <button
                       type="submit"
                       disabled={savingBalance}
                       className="px-5 py-2 rounded-xl font-bold text-xs shadow-lg bg-rose-600 hover:bg-rose-500 text-white transition-all hover:scale-105 disabled:opacity-60"
                     >
-                      {savingBalance ? 'Saving...' : dueAction === 'clear' ? 'বকেয়া সম্পূর্ণ ক্লিয়ার করুন' : 'বকেয়া আপডেট করুন'}
+                      {savingBalance ? (language === 'bn' ? 'সেভ হচ্ছে...' : 'Saving...') : dueAction === 'clear' ? (language === 'bn' ? 'বকেয়া সম্পূর্ণ ক্লিয়ার করুন' : 'Clear Due Completely') : (language === 'bn' ? 'বকেয়া আপডেট করুন' : 'Update Due')}
                     </button>
                   </div>
                 </form>
@@ -2346,7 +2346,7 @@ function SuperAdminDashboardContent() {
             <form onSubmit={handleCreateNewUser} className="space-y-3.5">
               <div>
                 <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">
-                  নাম (Full Name) *
+                  {language === 'bn' ? 'নাম *' : 'Full Name *'}
                 </label>
                 <input
                   type="text"
@@ -2360,7 +2360,7 @@ function SuperAdminDashboardContent() {
 
               <div>
                 <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">
-                  ইমেইল অ্যাড্রেস *
+                  {language === 'bn' ? 'ইমেইল অ্যাড্রেস *' : 'Email Address *'}
                 </label>
                 <input
                   type="email"
@@ -2375,7 +2375,7 @@ function SuperAdminDashboardContent() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">
-                    প্রাথমিক রোল (Role)
+                    {language === 'bn' ? 'প্রাথমিক রোল' : 'Initial Role'}
                   </label>
                   <LuxurySelect
                     value={newUserRole}
@@ -2391,7 +2391,7 @@ function SuperAdminDashboardContent() {
 
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">
-                    প্রাথমিক ব্যালেন্স (৳)
+                    {language === 'bn' ? 'প্রাথমিক ব্যালেন্স (৳)' : 'Initial Balance (৳)'}
                   </label>
                   <input
                     type="number"
@@ -2409,13 +2409,13 @@ function SuperAdminDashboardContent() {
                   onClick={() => setIsNewUserModalOpen(false)}
                   className="px-4 py-2 rounded-xl bg-slate-800 text-xs text-slate-300"
                 >
-                  Cancel
+                  {language === 'bn' ? 'বাতিল' : 'Cancel'}
                 </button>
                 <button
                   type="submit"
                   className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-amber-600 text-slate-950 font-bold text-xs"
                 >
-                  Create Member
+                  {language === 'bn' ? 'মেম্বার তৈরি করুন' : 'Create Member'}
                 </button>
               </div>
             </form>
@@ -2437,7 +2437,7 @@ function SuperAdminDashboardContent() {
                 Permanently Delete Member?
               </h3>
               <p className="text-xs text-slate-400 leading-relaxed">
-                This action is irreversible. The member profile and all associated catering database records will be permanently purged.
+                {language === 'bn' ? 'এই কাজটি আর ফেরানো যাবে না। মেম্বারের প্রোফাইল ও এর সাথে যুক্ত সকল ক্যাটারিং ডাটাবেস রেকর্ড স্থায়ীভাবে মুছে যাবে।' : 'This action is irreversible. The member profile and all associated catering database records will be permanently purged.'}
               </p>
             </div>
 
@@ -2490,7 +2490,7 @@ function SuperAdminDashboardContent() {
                 onClick={() => setDeleteModalUser(null)}
                 className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 font-semibold transition-colors disabled:opacity-50"
               >
-                Cancel
+                {language === 'bn' ? 'বাতিল' : 'Cancel'}
               </button>
 
               <button
@@ -2502,12 +2502,12 @@ function SuperAdminDashboardContent() {
                 {isDeleting ? (
                   <>
                     <LuxurySpinnerIcon size="xs" />
-                    <span>Purging from Database...</span>
+                    <span>{language === 'bn' ? 'ডাটাবেস থেকে মুছে ফেলা হচ্ছে...' : 'Purging from Database...'}</span>
                   </>
                 ) : (
                   <>
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>Confirm Permanent Delete</span>
+                    <span>{language === 'bn' ? 'স্থায়ীভাবে মুছে ফেলা নিশ্চিত করুন' : 'Confirm Permanent Delete'}</span>
                   </>
                 )}
               </button>

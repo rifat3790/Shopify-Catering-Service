@@ -8,16 +8,16 @@ export const THEME_PRESETS: ThemePreset[] = [
     description: 'Calm jade emerald with soft champagne gold on a deep green-black canvas',
     descriptionBn: 'গভীর সবুজাভ-কালো ক্যানভাসে শান্ত জেড পান্না ও নরম শ্যাম্পেইন গোল্ড',
     tag: 'Signature Executive',
-    primary: '#4cc9a0',
-    primaryLight: '#73d5b5',
-    primaryDark: '#3b9d7d',
-    primaryRgb: '76, 201, 160',
-    accent: '#d8c08e',
-    accentLight: '#e1cea7',
-    accentDark: '#a8966f',
-    accentRgb: '216, 192, 142',
-    bgBase: '#0a0f0e',
-    bgCard: '#121a18',
+    primary: '#1fd19b',
+    primaryLight: '#50dbb1',
+    primaryDark: '#18a379',
+    primaryRgb: '31, 209, 155',
+    accent: '#f4c652',
+    accentLight: '#f6d378',
+    accentDark: '#be9a40',
+    accentRgb: '244, 198, 82',
+    bgBase: '#05110d',
+    bgCard: '#0c1b16',
     fontHeading: "'Playfair Display', Georgia, serif",
     fontBody: "'Inter', system-ui, sans-serif",
     previewGradient: '',
@@ -29,16 +29,16 @@ export const THEME_PRESETS: ThemePreset[] = [
     description: 'Soft sapphire blue with icy aqua highlights on a quiet navy night',
     descriptionBn: 'শান্ত নেভি রাতে নরম স্যাফায়ার নীল ও বরফ-নীল আভা',
     tag: 'Modern Tech',
-    primary: '#78a9f8',
-    primaryLight: '#96bcfa',
-    primaryDark: '#5e84c1',
-    primaryRgb: '120, 169, 248',
-    accent: '#8fd3e4',
-    accentLight: '#a8ddea',
-    accentDark: '#70a5b2',
-    accentRgb: '143, 211, 228',
-    bgBase: '#090d16',
-    bgCard: '#111827',
+    primary: '#4b8df8',
+    primaryLight: '#73a6fa',
+    primaryDark: '#3a6ec1',
+    primaryRgb: '75, 141, 248',
+    accent: '#3fd0f0',
+    accentLight: '#69daf3',
+    accentDark: '#31a2bb',
+    accentRgb: '63, 208, 240',
+    bgBase: '#060b18',
+    bgCard: '#0d162b',
     fontHeading: "'Space Grotesk', 'Inter', system-ui, sans-serif",
     fontBody: "'Inter', system-ui, sans-serif",
     previewGradient: '',
@@ -50,16 +50,16 @@ export const THEME_PRESETS: ThemePreset[] = [
     description: 'Gentle lavender amethyst blended with dreamy rose quartz on velvet plum-black',
     descriptionBn: 'মখমলি প্লাম-কালোয় নরম ল্যাভেন্ডার অ্যামেথিস্ট ও স্বপ্নিল রোজ কোয়ার্টজ',
     tag: 'Royal Velvet',
-    primary: '#a993f5',
-    primaryLight: '#bcabf7',
-    primaryDark: '#8473bf',
-    primaryRgb: '169, 147, 245',
-    accent: '#e7a9c6',
-    accentLight: '#ecbcd3',
-    accentDark: '#b4849a',
-    accentRgb: '231, 169, 198',
-    bgBase: '#0d0b15',
-    bgCard: '#171424',
+    primary: '#9d7dff',
+    primaryLight: '#b39aff',
+    primaryDark: '#7a62c7',
+    primaryRgb: '157, 125, 255',
+    accent: '#f472b6',
+    accentLight: '#f691c6',
+    accentDark: '#be598e',
+    accentRgb: '244, 114, 182',
+    bgBase: '#0b0718',
+    bgCard: '#160f2b',
     fontHeading: "'Cinzel', 'Playfair Display', Georgia, serif",
     fontBody: "'Inter', system-ui, sans-serif",
     previewGradient: '',
@@ -71,16 +71,16 @@ export const THEME_PRESETS: ThemePreset[] = [
     description: 'Warm dusty garnet with polished rose gold on a deep wine-black canvas',
     descriptionBn: 'গাঢ় ওয়াইন-কালো ক্যানভাসে উষ্ণ গারনেট ও পালিশড রোজ গোল্ড',
     tag: 'Fine Dining',
-    primary: '#ec8a8f',
-    primaryLight: '#f0a4a8',
-    primaryDark: '#b86c70',
-    primaryRgb: '236, 138, 143',
-    accent: '#e6bc9c',
-    accentLight: '#eccbb2',
-    accentDark: '#b3937a',
-    accentRgb: '230, 188, 156',
-    bgBase: '#110b0c',
-    bgCard: '#1b1315',
+    primary: '#f75a72',
+    primaryLight: '#f97e91',
+    primaryDark: '#c14659',
+    primaryRgb: '247, 90, 114',
+    accent: '#ffb27a',
+    accentLight: '#ffc397',
+    accentDark: '#c78b5f',
+    accentRgb: '255, 178, 122',
+    bgBase: '#13070b',
+    bgCard: '#1f0e15',
     fontHeading: "'Cinzel', 'Playfair Display', Georgia, serif",
     fontBody: "'Inter', system-ui, sans-serif",
     previewGradient: '',
@@ -92,16 +92,16 @@ export const THEME_PRESETS: ThemePreset[] = [
     description: 'Fresh glacier teal with calm sage green on a deep ocean-spruce canvas',
     descriptionBn: 'গভীর সমুদ্র-সবুজ ক্যানভাসে সতেজ টিল ও শান্ত সেজ সবুজ',
     tag: 'Fresh Organic',
-    primary: '#5ccbbd',
-    primaryLight: '#80d6cc',
-    primaryDark: '#489e93',
-    primaryRgb: '92, 203, 189',
-    accent: '#a9cf9f',
-    accentLight: '#bcdab4',
-    accentDark: '#84a17c',
-    accentRgb: '169, 207, 159',
-    bgBase: '#08100f',
-    bgCard: '#101a19',
+    primary: '#26d4bf',
+    primaryLight: '#56ddcd',
+    primaryDark: '#1ea595',
+    primaryRgb: '38, 212, 191',
+    accent: '#86e3a4',
+    accentLight: '#a1e9b8',
+    accentDark: '#69b180',
+    accentRgb: '134, 227, 164',
+    bgBase: '#04110f',
+    bgCard: '#0b1d1a',
     fontHeading: "'Plus Jakarta Sans', 'Inter', system-ui, sans-serif",
     fontBody: "'Inter', system-ui, sans-serif",
     previewGradient: '',
@@ -113,15 +113,15 @@ export const THEME_PRESETS: ThemePreset[] = [
     description: 'Warm porcelain canvas, crisp white cards, deep jade and a touch of brushed brass',
     descriptionBn: 'উষ্ণ পোর্সেলিন ক্যানভাস, সাদা কার্ড, গাঢ় জেড ও হালকা ব্রাস আভা',
     tag: 'Luxury Executive Light',
-    primary: '#0e7c63',
-    primaryLight: '#439985',
-    primaryDark: '#0b614d',
-    primaryRgb: '14, 124, 99',
-    accent: '#a7834a',
-    accentLight: '#ba9e72',
-    accentDark: '#82663a',
-    accentRgb: '167, 131, 74',
-    bgBase: '#f4f5f1',
+    primary: '#059669',
+    primaryLight: '#3cad8a',
+    primaryDark: '#047552',
+    primaryRgb: '5, 150, 105',
+    accent: '#d4a017',
+    accentLight: '#ddb54a',
+    accentDark: '#a57d12',
+    accentRgb: '212, 160, 23',
+    bgBase: '#f2f6f3',
     bgCard: '#ffffff',
     fontHeading: "'Playfair Display', Georgia, serif",
     fontBody: "'Inter', system-ui, sans-serif",
@@ -134,15 +134,15 @@ export const THEME_PRESETS: ThemePreset[] = [
     description: 'Airy cloud-white canvas with refined sapphire and a soft iris highlight',
     descriptionBn: 'হালকা মেঘ-সাদা ক্যানভাস, মার্জিত স্যাফায়ার নীল ও নরম আইরিস আভা',
     tag: 'Modern Corporate Light',
-    primary: '#3157c8',
-    primaryLight: '#5e7cd4',
-    primaryDark: '#26449c',
-    primaryRgb: '49, 87, 200',
-    accent: '#7a68c9',
-    accentLight: '#9789d5',
-    accentDark: '#5f519d',
-    accentRgb: '122, 104, 201',
-    bgBase: '#f5f6fa',
+    primary: '#2f6bff',
+    primaryLight: '#5d8cff',
+    primaryDark: '#2553c7',
+    primaryRgb: '47, 107, 255',
+    accent: '#8b5cf6',
+    accentLight: '#a580f8',
+    accentDark: '#6c48c0',
+    accentRgb: '139, 92, 246',
+    bgBase: '#f4f6fc',
     bgCard: '#ffffff',
     fontHeading: "'Plus Jakarta Sans', 'Inter', system-ui, sans-serif",
     fontBody: "'Inter', system-ui, sans-serif",
@@ -155,16 +155,16 @@ export const THEME_PRESETS: ThemePreset[] = [
     description: 'Soft periwinkle indigo and muted champagne over a calm midnight canvas',
     descriptionBn: 'শান্ত মিডনাইট ক্যানভাসে নরম পেরিউইঙ্কল ইন্ডিগো ও হালকা শ্যাম্পেইন',
     tag: 'Evening Gala',
-    primary: '#8e9cf2',
-    primaryLight: '#a7b2f5',
-    primaryDark: '#6f7abd',
-    primaryRgb: '142, 156, 242',
-    accent: '#dcc694',
-    accentLight: '#e4d3ac',
-    accentDark: '#ac9a73',
-    accentRgb: '220, 198, 148',
-    bgBase: '#0a0b17',
-    bgCard: '#131527',
+    primary: '#7d8cff',
+    primaryLight: '#9aa5ff',
+    primaryDark: '#626dc7',
+    primaryRgb: '125, 140, 255',
+    accent: '#f5c96a',
+    accentLight: '#f7d58b',
+    accentDark: '#bf9d53',
+    accentRgb: '245, 201, 106',
+    bgBase: '#080a1c',
+    bgCard: '#12153a',
     fontHeading: "'Playfair Display', Georgia, serif",
     fontBody: "'Inter', system-ui, sans-serif",
     previewGradient: '',
@@ -176,16 +176,16 @@ export const THEME_PRESETS: ThemePreset[] = [
     description: 'Northern-lights aqua drifting into soft lavender over a deep night sky',
     descriptionBn: 'গভীর রাতের আকাশে নর্দার্ন লাইটসের অ্যাকোয়া ও নরম ল্যাভেন্ডার',
     tag: 'Northern Lights',
-    primary: '#62cfc3',
-    primaryLight: '#85dad0',
-    primaryDark: '#4ca198',
-    primaryRgb: '98, 207, 195',
-    accent: '#b3a5f0',
-    accentLight: '#c4b9f3',
-    accentDark: '#8c81bb',
-    accentRgb: '179, 165, 240',
-    bgBase: '#080c14',
-    bgCard: '#101623',
+    primary: '#2ee0c6',
+    primaryLight: '#5ce7d3',
+    primaryDark: '#24af9a',
+    primaryRgb: '46, 224, 198',
+    accent: '#a98bff',
+    accentLight: '#bca5ff',
+    accentDark: '#846cc7',
+    accentRgb: '169, 139, 255',
+    bgBase: '#060b16',
+    bgCard: '#0d1628',
     fontHeading: "'Space Grotesk', 'Inter', system-ui, sans-serif",
     fontBody: "'Inter', system-ui, sans-serif",
     previewGradient: '',
@@ -197,16 +197,16 @@ export const THEME_PRESETS: ThemePreset[] = [
     description: 'Dusty blush rose with warm peach gold on a cosy dark plum',
     descriptionBn: 'আরামদায়ক গাঢ় প্লামে ডাস্টি ব্লাশ রোজ ও উষ্ণ পিচ গোল্ড',
     tag: 'Boutique Blush',
-    primary: '#e597a8',
-    primaryLight: '#ebaebb',
-    primaryDark: '#b37683',
-    primaryRgb: '229, 151, 168',
-    accent: '#e8c0a2',
-    accentLight: '#edceb6',
-    accentDark: '#b5967e',
-    accentRgb: '232, 192, 162',
-    bgBase: '#110c10',
-    bgCard: '#1b1419',
+    primary: '#ff7ba3',
+    primaryLight: '#ff98b7',
+    primaryDark: '#c7607f',
+    primaryRgb: '255, 123, 163',
+    accent: '#ffc49a',
+    accentLight: '#ffd1b0',
+    accentDark: '#c79978',
+    accentRgb: '255, 196, 154',
+    bgBase: '#13090f',
+    bgCard: '#21121b',
     fontHeading: "'Cinzel', 'Playfair Display', Georgia, serif",
     fontBody: "'Inter', system-ui, sans-serif",
     previewGradient: '',
@@ -218,16 +218,16 @@ export const THEME_PRESETS: ThemePreset[] = [
     description: 'Cosy café caramel with soft clay terracotta over rich roasted mocha',
     descriptionBn: 'গাঢ় রোস্টেড মোকার উপর ক্যাফে-স্টাইল ক্যারামেল ও নরম ক্লে টেরাকোটা',
     tag: 'Artisan Café',
-    primary: '#d9a86c',
-    primaryLight: '#e1bb8c',
-    primaryDark: '#a98354',
-    primaryRgb: '217, 168, 108',
-    accent: '#cf9478',
-    accentLight: '#daac96',
-    accentDark: '#a1735e',
-    accentRgb: '207, 148, 120',
-    bgBase: '#100d0a',
-    bgCard: '#1a1511',
+    primary: '#f2a94b',
+    primaryLight: '#f5bc73',
+    primaryDark: '#bd843a',
+    primaryRgb: '242, 169, 75',
+    accent: '#f07d58',
+    accentLight: '#f39a7d',
+    accentDark: '#bb6245',
+    accentRgb: '240, 125, 88',
+    bgBase: '#110c08',
+    bgCard: '#1e160f',
     fontHeading: "'Playfair Display', Georgia, serif",
     fontBody: "'Inter', system-ui, sans-serif",
     previewGradient: '',
@@ -288,6 +288,47 @@ export function ensureContrast(hex: string, against: string, ratio: number, towa
   return c;
 }
 
+function hexToHsl(hex: string): [number, number, number] {
+  const { r, g, b } = hexToRgb(hex);
+  const R = r / 255, G = g / 255, B = b / 255;
+  const max = Math.max(R, G, B), min = Math.min(R, G, B);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = max === R ? (G - B) / d + (G < B ? 6 : 0) : max === G ? (B - R) / d + 2 : (R - G) / d + 4;
+  return [h * 60, s, l];
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  h = ((h % 360) + 360) % 360;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  const [r, g, b] =
+    h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  const to = (v: number) => Math.round((v + m) * 255);
+  return `#${((1 << 24) + (to(r) << 16) + (to(g) << 8) + to(b)).toString(16).slice(1)}`;
+}
+
+/**
+ * Second gradient stop: the primary's hue turned a little toward the accent's hue (never more than 32deg),
+ * keeping its saturation. Rotating the hue keeps the gradient vivid; mixing RGB values of distant hues
+ * (green + gold, blue + gold) turns muddy olive or grey.
+ */
+export function analogousStop(primary: string, accent: string): string {
+  const [hp, sp, lp] = hexToHsl(primary);
+  const [ha, sa] = hexToHsl(accent);
+  let delta = ha - hp;
+  if (delta > 180) delta -= 360;
+  if (delta < -180) delta += 360;
+  let turn = sa < 0.08 ? 18 : Math.sign(delta || 1) * Math.min(26, Math.max(14, Math.abs(delta) * 0.5));
+  // Lime / pure-green hues look neon on buttons: turn the other way (toward teal) instead
+  const target = (((hp + turn) % 360) + 360) % 360;
+  if (target > 72 && target < 150) turn = -turn;
+  return hslToHex(hp + turn, Math.min(1, sp * 1.02), lp);
+}
+
 export function isLightColor(hex: string): boolean {
   if (!hex) return false;
   const { r, g, b } = hexToRgb(hex);
@@ -321,10 +362,10 @@ export function generateThemeCSS(
   let btnTo: string;
   if (isLight) {
     btnFrom = ensureContrast(primaryHex, '#ffffff', 4.6, '#000000');
-    btnTo = ensureContrast(mixHex(btnFrom, accentHex, 0.55), '#ffffff', 4.6, '#000000');
+    btnTo = ensureContrast(analogousStop(btnFrom, accentHex), '#ffffff', 4.6, '#000000');
   } else {
-    btnFrom = ensureContrast(mixHex(primaryHex, '#ffffff', 0.06), '#0b1020', 7, '#ffffff');
-    btnTo = ensureContrast(mixHex(primaryHex, accentHex, 0.68), '#0b1020', 7, '#ffffff');
+    btnFrom = ensureContrast(primaryHex, '#0b1020', 4.8, '#ffffff');
+    btnTo = ensureContrast(analogousStop(primaryHex, accentHex), '#0b1020', 4.8, '#ffffff');
   }
   const btnFromRgb = hexToRgb(btnFrom).rgbString;
 

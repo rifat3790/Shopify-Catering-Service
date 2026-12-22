@@ -470,7 +470,7 @@ function AdminPageContent() {
         } else {
           fetchAdminData();
         }
-        toast.success(`${balanceModalUser.name}-এর ব্যালেন্স আপডেট হয়েছে!`, 'Balance Updated');
+        toast.success((language === 'bn' ? `${balanceModalUser.name}-এর ব্যালেন্স আপডেট হয়েছে!` : `${balanceModalUser.name}'s balance has been updated!`), (language === 'bn' ? 'ব্যালেন্স আপডেট হয়েছে' : 'Balance Updated'));
         setBalanceModalUser(null);
       } else {
         toast.error(json.error || `Failed to update balance (${res.status})`, 'Save Failed');
@@ -580,7 +580,7 @@ function AdminPageContent() {
               }`}
             >
               <KeyRound className="w-3.5 h-3.5" />
-              <span>Reset Codes (OTP)</span>
+              <span>{language === 'bn' ? 'রিসেট কোড (OTP)' : 'Reset Codes (OTP)'}</span>
               {resetRequests.length > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-rose-600 text-white font-bold animate-pulse">
                   {resetRequests.length}
@@ -801,7 +801,7 @@ function AdminPageContent() {
                                 onClick={() => openBalanceModal(m, 'set')}
                                 className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 text-xs font-semibold"
                               >
-                                Edit
+                                {language === 'bn' ? 'এডিট' : 'Edit'}
                               </button>
                             </div>
                           </td>
@@ -852,7 +852,7 @@ function AdminPageContent() {
                 <form onSubmit={handleAssignDuty} className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">
-                      Select Date
+                      {language === 'bn' ? 'তারিখ নির্বাচন করুন' : 'Select Date'}
                     </label>
                     <LuxuryDatePicker
                       value={dutyDate}
@@ -862,7 +862,7 @@ function AdminPageContent() {
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">
-                      Select Responsible Member
+                      {language === 'bn' ? 'দায়িত্বপ্রাপ্ত মেম্বার নির্বাচন করুন' : 'Select Responsible Member'}
                     </label>
                     <LuxurySelect
                       value={dutyUserId}
@@ -881,7 +881,7 @@ function AdminPageContent() {
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">
-                      Instructions / Notes
+                      {language === 'bn' ? 'নির্দেশনা / নোট' : 'Instructions / Notes'}
                     </label>
                     <input
                       type="text"
@@ -981,7 +981,7 @@ function AdminPageContent() {
                   </div>
                   <div>
                     <h3 className="font-serif font-bold text-white text-base">
-                      Password Reset Requests & OTP Codes
+                      {language === 'bn' ? 'পাসওয়ার্ড রিসেট রিকোয়েস্ট ও OTP কোড' : 'Password Reset Requests & OTP Codes'}
                     </h3>
                     <p className="text-xs text-slate-400">
                       When members request a password reset, their 6-digit verification code appears here.
@@ -994,7 +994,7 @@ function AdminPageContent() {
                   className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 border border-slate-700 flex items-center gap-1.5 self-start sm:self-auto"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Refresh</span>
+                  <span>{language === 'bn' ? 'রিফ্রেশ' : 'Refresh'}</span>
                 </button>
               </div>
 
@@ -1017,7 +1017,7 @@ function AdminPageContent() {
                     >
                       <div className="flex items-center justify-between">
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                          Active Request
+                          {language === 'bn' ? 'সক্রিয় রিকোয়েস্ট' : 'Active Request'}
                         </span>
                         <span className="text-[10px] text-slate-500 font-mono">
                           {new Date(req.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -1033,7 +1033,7 @@ function AdminPageContent() {
                       <div className="bg-slate-900 border border-amber-500/60 rounded-xl p-3 flex items-center justify-between">
                         <div>
                           <p className="text-[10px] text-amber-400 font-semibold uppercase tracking-wider">
-                            Verification OTP Code
+                            {language === 'bn' ? 'ভেরিফিকেশন OTP কোড' : 'Verification OTP Code'}
                           </p>
                           <p className="text-xl font-mono font-extrabold text-amber-300 tracking-widest">
                             {req.code}
@@ -1051,7 +1051,7 @@ function AdminPageContent() {
                           ) : (
                             <>
                               <Copy className="w-3.5 h-3.5" />
-                              <span>Copy</span>
+                              <span>{language === 'bn' ? 'কপি' : 'Copy'}</span>
                             </>
                           )}
                         </button>
@@ -1066,7 +1066,7 @@ function AdminPageContent() {
                           onClick={() => handleCancelReset(req.id)}
                           className="text-rose-400 hover:text-rose-300 font-semibold hover:underline"
                         >
-                          Cancel Code
+                          {language === 'bn' ? 'কোড বাতিল করুন' : 'Cancel Code'}
                         </button>
                       </div>
                     </div>
@@ -1085,14 +1085,14 @@ function AdminPageContent() {
           <div className="w-full max-w-md bg-slate-900 border border-emerald-700/80 rounded-3xl p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <h3 className="font-serif font-bold text-white text-base">
-                নতুন খাবার যুক্ত করুন (Add Dish)
+                {language === 'bn' ? 'নতুন খাবার যুক্ত করুন' : 'Add New Dish'}
               </h3>
               <button onClick={() => setIsDishModalOpen(false)} className="text-slate-400 hover:text-white">✕</button>
             </div>
 
             <form onSubmit={handleCreateDish} className="space-y-3.5">
               <div>
-                <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">Dish Name (English) *</label>
+                <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">{language === 'bn' ? 'খাবারের নাম (ইংরেজি) *' : 'Dish Name (English) *'}</label>
                 <input
                   type="text"
                   required
@@ -1104,7 +1104,7 @@ function AdminPageContent() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">নাম (বাংলা)</label>
+                <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">{language === 'bn' ? 'নাম (বাংলা)' : 'Name (Bangla)'}</label>
                 <input
                   type="text"
                   value={dishNameBn}
@@ -1116,7 +1116,7 @@ function AdminPageContent() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">মূল্য (Price ৳) *</label>
+                  <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">{language === 'bn' ? 'মূল্য (৳) *' : 'Price (৳) *'}</label>
                   <input
                     type="number"
                     required
@@ -1128,7 +1128,7 @@ function AdminPageContent() {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">Category</label>
+                  <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">{language === 'bn' ? 'ক্যাটাগরি' : 'Category'}</label>
                   <select
                     value={dishCategory}
                     onChange={e => setDishCategory(e.target.value as any)}
@@ -1147,7 +1147,7 @@ function AdminPageContent() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">Image URL</label>
+                <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">{language === 'bn' ? 'ছবির URL' : 'Image URL'}</label>
                 <input
                   type="text"
                   value={dishImageUrl}
@@ -1163,14 +1163,14 @@ function AdminPageContent() {
                   onClick={() => setIsDishModalOpen(false)}
                   className="px-4 py-2 rounded-xl bg-slate-800 text-xs text-slate-300"
                 >
-                  বাতিল
+                  {language === 'bn' ? 'বাতিল' : 'Cancel'}
                 </button>
                 <button
                   type="submit"
                   disabled={savingDish}
                   className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-amber-600 text-slate-950 font-bold text-xs disabled:opacity-60"
                 >
-                  {savingDish ? 'Saving...' : 'সংরক্ষণ করুন'}
+                  {savingDish ? (language === 'bn' ? 'সেভ হচ্ছে...' : 'Saving...') : (language === 'bn' ? 'সংরক্ষণ করুন' : 'Save')}
                 </button>
               </div>
             </form>
@@ -1186,7 +1186,7 @@ function AdminPageContent() {
               <div className="flex items-center gap-2">
                 <Coins className="w-5 h-5 text-amber-400" />
                 <h3 className="font-bold text-white text-base">
-                  ব্যালেন্স নিয়ন্ত্রণ (Manage Balance)
+                  {language === 'bn' ? 'ব্যালেন্স নিয়ন্ত্রণ' : 'Manage Balance'}
                 </h3>
               </div>
               <button
@@ -1199,10 +1199,10 @@ function AdminPageContent() {
 
             <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
               <p className="text-xs text-slate-300">
-                গ্রাহক: <strong className="text-amber-300">{balanceModalUser.name}</strong> ({balanceModalUser.email})
+                {language === 'bn' ? 'গ্রাহক:' : 'Customer:'} <strong className="text-amber-300">{balanceModalUser.name}</strong> ({balanceModalUser.email})
               </p>
               <p className="text-xs text-slate-400">
-                বর্তমান ব্যালেন্স: <span className="font-mono font-bold text-emerald-400 text-sm">৳{balanceModalUser.balance.toFixed(2)}</span>
+                {language === 'bn' ? 'বর্তমান ব্যালেন্স:' : 'Current balance:'} <span className="font-mono font-bold text-emerald-400 text-sm">৳{balanceModalUser.balance.toFixed(2)}</span>
               </p>
             </div>
 
@@ -1215,7 +1215,7 @@ function AdminPageContent() {
                   : 'text-slate-400 hover:text-white'
                   }`}
               >
-                + যোগ (Add)
+                {language === 'bn' ? '+ যোগ' : '+ Add'}
               </button>
 
               <button
@@ -1226,7 +1226,7 @@ function AdminPageContent() {
                   : 'text-slate-400 hover:text-white'
                   }`}
               >
-                - কর্তন (Deduct)
+                {language === 'bn' ? '- কর্তন' : '- Deduct'}
               </button>
 
               <button
@@ -1240,7 +1240,7 @@ function AdminPageContent() {
                   : 'text-slate-400 hover:text-white'
                   }`}
               >
-                ✏️ এডিট (Set)
+                {language === 'bn' ? '✏️ এডিট' : '✏️ Edit'}
               </button>
             </div>
 
@@ -1248,8 +1248,8 @@ function AdminPageContent() {
               <div>
                 <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">
                   {balanceAction === 'add'
-                    ? 'কত টাকা যোগ করতে চান? (BDT ৳)'
-                    : (balanceAction === 'deduct' ? 'কত টাকা কর্তন করতে চান? (BDT ৳)' : 'নতুন মোট ব্যালেন্স কত নির্ধারণ করতে চান? (BDT ৳)')}
+                    ? (language === 'bn' ? 'কত টাকা যোগ করতে চান? (BDT ৳)' : 'How much do you want to add? (BDT ৳)')
+                    : (balanceAction === 'deduct' ? (language === 'bn' ? 'কত টাকা কর্তন করতে চান? (BDT ৳)' : 'How much do you want to deduct? (BDT ৳)') : (language === 'bn' ? 'নতুন মোট ব্যালেন্স কত নির্ধারণ করতে চান? (BDT ৳)' : 'What should the new total balance be? (BDT ৳)'))}
                 </label>
 
                 {balanceAction !== 'set' && (
@@ -1279,7 +1279,7 @@ function AdminPageContent() {
               </div>
 
               <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center justify-between text-xs">
-                <span className="text-slate-400">নতুন ব্যালেন্স দাঁড়াবে:</span>
+                <span className="text-slate-400">{language === 'bn' ? 'নতুন ব্যালেন্স দাঁড়াবে:' : 'New balance will be:'}</span>
                 <span className="font-mono font-bold text-amber-300 text-sm">
                   ৳{balanceAction === 'add'
                     ? (balanceModalUser.balance + Number(balanceAmount)).toFixed(2)
@@ -1295,7 +1295,7 @@ function AdminPageContent() {
                   onClick={() => setBalanceModalUser(null)}
                   className="px-4 py-2 rounded-xl bg-slate-800 text-xs text-slate-300"
                 >
-                  বাতিল
+                  {language === 'bn' ? 'বাতিল' : 'Cancel'}
                 </button>
                 <button
                   type="submit"
@@ -1306,12 +1306,12 @@ function AdminPageContent() {
                     }`}
                 >
                   {savingBalance
-                    ? 'Saving...'
+                    ? (language === 'bn' ? 'সেভ হচ্ছে...' : 'Saving...')
                     : balanceAction === 'add'
-                    ? 'ব্যালেন্স যোগ করুন'
+                    ? (language === 'bn' ? 'ব্যালেন্স যোগ করুন' : 'Add Balance')
                     : balanceAction === 'deduct'
-                    ? 'ব্যালেন্স কর্তন করুন'
-                    : 'ব্যালেন্স পরিবর্তন করুন'}
+                    ? (language === 'bn' ? 'ব্যালেন্স কর্তন করুন' : 'Deduct Balance')
+                    : (language === 'bn' ? 'ব্যালেন্স পরিবর্তন করুন' : 'Update Balance')}
                 </button>
               </div>
             </form>

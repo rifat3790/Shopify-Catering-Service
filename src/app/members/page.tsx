@@ -137,7 +137,7 @@ function MembersPageContent() {
             })
           });
         }
-        toast.success(`${newName.trim()} মেম্বার হিসেবে যুক্ত হয়েছেন!`, 'Member Added');
+        toast.success((language === 'bn' ? `${newName.trim()} মেম্বার হিসেবে যুক্ত হয়েছেন!` : `${newName.trim()} has been added as a member!`), (language === 'bn' ? 'মেম্বার যুক্ত হয়েছে' : 'Member Added'));
         fetchMembers();
         setIsAddMemberOpen(false);
         setNewName('');
@@ -209,7 +209,7 @@ function MembersPageContent() {
         } else {
           fetchMembers();
         }
-        toast.success(`${balanceModalUser.name}-এর হিসাব আপডেট হয়েছে!`, 'Saved');
+        toast.success((language === 'bn' ? `${balanceModalUser.name}-এর হিসাব আপডেট হয়েছে!` : `${balanceModalUser.name}'s account has been updated!`), (language === 'bn' ? 'সেভ হয়েছে' : 'Saved'));
         setBalanceModalUser(null);
       } else {
         toast.error(json.error || `Failed to update (${res.status})`, 'Save Failed');
@@ -532,7 +532,7 @@ function MembersPageContent() {
                             </span>
                             {member.status === 'pending' && (
                               <span className="inline-block mt-0.5 px-2 py-0.2 rounded-full text-[9px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40 animate-pulse">
-                                Pending
+                                {language === 'bn' ? 'অপেক্ষমাণ' : 'Pending'}
                               </span>
                             )}
                           </div>
@@ -626,21 +626,21 @@ function MembersPageContent() {
                           className="py-2 px-1.5 rounded-xl bg-emerald-50/90 hover:bg-emerald-100 dark:bg-emerald-950/70 dark:hover:bg-emerald-900 text-emerald-800 dark:text-emerald-300 border border-emerald-500/20 dark:border-emerald-700/60 font-semibold text-[11px] sm:text-xs flex items-center justify-center gap-1 whitespace-nowrap shadow-xs transition-all hover:scale-[1.02]"
                         >
                           <PlusCircle className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                          <span>Add</span>
+                          <span>{language === 'bn' ? 'যোগ' : 'Add'}</span>
                         </button>
                         <button
                           onClick={() => openBalanceModal(member, 'deduct')}
                           className="py-2 px-1.5 rounded-xl bg-rose-50/90 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900 text-rose-800 dark:text-rose-300 border border-rose-500/20 dark:border-rose-800/60 font-semibold text-[11px] sm:text-xs flex items-center justify-center gap-1 whitespace-nowrap shadow-xs transition-all hover:scale-[1.02]"
                         >
                           <MinusCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
-                          <span>Deduct</span>
+                          <span>{language === 'bn' ? 'কর্তন' : 'Deduct'}</span>
                         </button>
                         <button
                           onClick={() => openBalanceModal(member, 'set')}
                           className="py-2 px-1.5 rounded-xl bg-amber-50/90 hover:bg-amber-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-amber-800 dark:text-amber-300 border border-amber-500/20 dark:border-slate-700 font-semibold text-[11px] sm:text-xs flex items-center justify-center gap-1 whitespace-nowrap shadow-xs transition-all hover:scale-[1.02]"
                         >
                           <Edit3 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                          <span>Edit</span>
+                          <span>{language === 'bn' ? 'এডিট' : 'Edit'}</span>
                         </button>
                       </div>
                     )}
@@ -722,14 +722,14 @@ function MembersPageContent() {
 
             <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 space-y-1">
               <p className="text-xs text-slate-700 dark:text-slate-300">
-                গ্রাহক: <strong className="text-amber-700 dark:text-amber-300">{balanceModalUser.name}</strong> ({balanceModalUser.email})
+                {language === 'bn' ? 'গ্রাহক:' : 'Customer:'} <strong className="text-amber-700 dark:text-amber-300">{balanceModalUser.name}</strong> ({balanceModalUser.email})
               </p>
               <div className="flex items-center justify-between text-xs pt-1">
                 <span className="text-slate-500 dark:text-slate-400">
-                  বর্তমান ব্যালেন্স: <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">৳{(balanceModalUser.balance || 0).toFixed(2)}</span>
+                  {language === 'bn' ? 'বর্তমান ব্যালেন্স:' : 'Current balance:'} <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">৳{(balanceModalUser.balance || 0).toFixed(2)}</span>
                 </span>
                 <span className="text-slate-500 dark:text-slate-400">
-                  বকেয়া: <span className="font-mono font-bold text-rose-700 dark:text-rose-400">৳{(Number(balanceModalUser.currentDue) || 0).toFixed(2)}</span>
+                  {language === 'bn' ? 'বকেয়া:' : 'Due:'} <span className="font-mono font-bold text-rose-700 dark:text-rose-400">৳{(Number(balanceModalUser.currentDue) || 0).toFixed(2)}</span>
                 </span>
               </div>
             </div>
@@ -746,7 +746,7 @@ function MembersPageContent() {
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                   >
-                    + যোগ (Add)
+                    {language === 'bn' ? '+ যোগ' : '+ Add'}
                   </button>
 
                   <button
@@ -757,7 +757,7 @@ function MembersPageContent() {
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                   >
-                    - কর্তন (Deduct)
+                    {language === 'bn' ? '- কর্তন' : '- Deduct'}
                   </button>
 
                   <button
@@ -771,7 +771,7 @@ function MembersPageContent() {
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                   >
-                    ✏️ এডিট (Set)
+                    {language === 'bn' ? '✏️ এডিট' : '✏️ Edit'}
                   </button>
                 </div>
 
@@ -779,8 +779,8 @@ function MembersPageContent() {
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-400 uppercase mb-1">
                       {balanceAction === 'add'
-                        ? 'কত টাকা যোগ করতে চান? (BDT ৳)'
-                        : (balanceAction === 'deduct' ? 'কত টাকা কর্তন করতে চান? (BDT ৳)' : 'নতুন মোট ব্যালেন্স কত নির্ধারণ করতে চান? (BDT ৳)')}
+                        ? (language === 'bn' ? 'কত টাকা যোগ করতে চান? (BDT ৳)' : 'How much do you want to add? (BDT ৳)')
+                        : (balanceAction === 'deduct' ? (language === 'bn' ? 'কত টাকা কর্তন করতে চান? (BDT ৳)' : 'How much do you want to deduct? (BDT ৳)') : (language === 'bn' ? 'নতুন মোট ব্যালেন্স কত নির্ধারণ করতে চান? (BDT ৳)' : 'What should the new total balance be? (BDT ৳)'))}
                     </label>
 
                     {balanceAction !== 'set' && (
@@ -810,7 +810,7 @@ function MembersPageContent() {
                   </div>
 
                   <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-xs">
-                    <span className="text-slate-600 dark:text-slate-400">নতুন ব্যালেন্স দাঁড়াবে:</span>
+                    <span className="text-slate-600 dark:text-slate-400">{language === 'bn' ? 'নতুন ব্যালেন্স দাঁড়াবে:' : 'New balance will be:'}</span>
                     <span className="font-mono font-bold text-amber-700 dark:text-amber-300 text-sm">
                       ৳{balanceAction === 'add'
                         ? (balanceModalUser.balance + Number(balanceAmount)).toFixed(2)
@@ -826,7 +826,7 @@ function MembersPageContent() {
                       onClick={() => setBalanceModalUser(null)}
                       className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs text-slate-700 dark:text-slate-300 transition-colors"
                     >
-                      বাতিল
+                      {language === 'bn' ? 'বাতিল' : 'Cancel'}
                     </button>
                     <button
                       type="submit"
@@ -836,7 +836,7 @@ function MembersPageContent() {
                         : 'bg-gradient-to-r from-emerald-600 to-amber-600 text-white'
                         }`}
                     >
-                      {savingBalance ? 'Saving...' : balanceAction === 'add' ? 'ব্যালেন্স যোগ করুন' : (balanceAction === 'deduct' ? 'ব্যালেন্স কর্তন করুন' : 'ব্যালেন্স পরিবর্তন করুন')}
+                      {savingBalance ? (language === 'bn' ? 'সেভ হচ্ছে...' : 'Saving...') : balanceAction === 'add' ? (language === 'bn' ? 'ব্যালেন্স যোগ করুন' : 'Add Balance') : (balanceAction === 'deduct' ? (language === 'bn' ? 'ব্যালেন্স কর্তন করুন' : 'Deduct Balance') : (language === 'bn' ? 'ব্যালেন্স পরিবর্তন করুন' : 'Update Balance'))}
                     </button>
                   </div>
                 </form>
@@ -856,7 +856,7 @@ function MembersPageContent() {
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                   >
-                    ✏️ সেট (Set)
+                    {language === 'bn' ? '✏️ সেট' : '✏️ Set'}
                   </button>
 
                   <button
@@ -867,7 +867,7 @@ function MembersPageContent() {
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                   >
-                    + যোগ (Add)
+                    {language === 'bn' ? '+ যোগ' : '+ Add'}
                   </button>
 
                   <button
@@ -878,7 +878,7 @@ function MembersPageContent() {
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                   >
-                    - পরিশোধ
+                    {language === 'bn' ? '- পরিশোধ' : '- Pay Off'}
                   </button>
 
                   <button
@@ -892,7 +892,7 @@ function MembersPageContent() {
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                   >
-                    ✅ ক্লিয়ার
+                    {language === 'bn' ? '✅ ক্লিয়ার' : '✅ Clear'}
                   </button>
                 </div>
 
@@ -901,8 +901,8 @@ function MembersPageContent() {
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-400 uppercase mb-1">
                         {dueAction === 'set'
-                          ? 'নতুন বকেয়া কত নির্ধারণ করতে চান? (BDT ৳)'
-                          : (dueAction === 'add' ? 'কত টাকা বকেয়া যোগ করতে চান? (BDT ৳)' : 'কত টাকা বকেয়া পরিশোধ/কমাতে চান? (BDT ৳)')}
+                          ? (language === 'bn' ? 'নতুন বকেয়া কত নির্ধারণ করতে চান? (BDT ৳)' : 'What should the new due be? (BDT ৳)')
+                          : (dueAction === 'add' ? (language === 'bn' ? 'কত টাকা বকেয়া যোগ করতে চান? (BDT ৳)' : 'How much due do you want to add? (BDT ৳)') : (language === 'bn' ? 'কত টাকা বকেয়া পরিশোধ/কমাতে চান? (BDT ৳)' : 'How much due do you want to pay off / reduce? (BDT ৳)'))}
                       </label>
 
                       {dueAction !== 'set' && (
@@ -934,16 +934,16 @@ function MembersPageContent() {
                     <div className="p-4 rounded-2xl bg-teal-500/10 border border-teal-500/30 text-teal-700 dark:text-teal-300 text-xs">
                       <p className="font-bold flex items-center gap-1.5">
                         <CheckCircle2 className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-                        <span>বকেয়া সম্পূর্ণ পরিশোধ / ক্লিয়ার (৳0.00)</span>
+                        <span>{language === 'bn' ? 'বকেয়া সম্পূর্ণ পরিশোধ / ক্লিয়ার (৳0.00)' : 'Fully pay off / clear due (৳0.00)'}</span>
                       </p>
                       <p className="mt-1 text-[11px] text-teal-600/90 dark:text-teal-400/90">
-                        এই মেম্বারের বকেয়া পাওনা সম্পূর্ণ মুছে দিয়ে ৳০.০০ করা হবে।
+                        {language === 'bn' ? 'এই মেম্বারের বকেয়া পাওনা সম্পূর্ণ মুছে দিয়ে ৳০.০০ করা হবে।' : 'This member\'s outstanding due will be cleared to ৳0.00.'}
                       </p>
                     </div>
                   )}
 
                   <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-xs">
-                    <span className="text-slate-600 dark:text-slate-400">নতুন বকেয়া দাঁড়াবে:</span>
+                    <span className="text-slate-600 dark:text-slate-400">{language === 'bn' ? 'নতুন বকেয়া দাঁড়াবে:' : 'New due will be:'}</span>
                     <span className="font-mono font-bold text-rose-600 dark:text-rose-400 text-sm">
                       ৳{dueAction === 'clear' 
                         ? '0.00' 
@@ -961,14 +961,14 @@ function MembersPageContent() {
                       onClick={() => setBalanceModalUser(null)}
                       className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs text-slate-700 dark:text-slate-300 transition-colors"
                     >
-                      বাতিল
+                      {language === 'bn' ? 'বাতিল' : 'Cancel'}
                     </button>
                     <button
                       type="submit"
                       disabled={savingBalance}
                       className="px-5 py-2 rounded-xl font-bold text-xs shadow-lg bg-rose-600 hover:bg-rose-500 text-white transition-all hover:scale-105 disabled:opacity-60"
                     >
-                      {savingBalance ? 'Saving...' : dueAction === 'clear' ? 'বকেয়া সম্পূর্ণ ক্লিয়ার করুন' : 'বকেয়া আপডেট করুন'}
+                      {savingBalance ? (language === 'bn' ? 'সেভ হচ্ছে...' : 'Saving...') : dueAction === 'clear' ? (language === 'bn' ? 'বকেয়া সম্পূর্ণ ক্লিয়ার করুন' : 'Clear Due Completely') : (language === 'bn' ? 'বকেয়া আপডেট করুন' : 'Update Due')}
                     </button>
                   </div>
                 </form>
@@ -993,7 +993,7 @@ function MembersPageContent() {
             <form onSubmit={handleAddMemberSubmit} className="space-y-3.5">
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-400 uppercase mb-1">
-                  মেম্বারের পূর্ণ নাম *
+                  {language === 'bn' ? 'মেম্বারের পূর্ণ নাম *' : 'Full Name *'}
                 </label>
                 <input
                   type="text"
@@ -1007,7 +1007,7 @@ function MembersPageContent() {
 
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-400 uppercase mb-1">
-                  ইমেইল অ্যাড্রেস *
+                  {language === 'bn' ? 'ইমেইল অ্যাড্রেস *' : 'Email Address *'}
                 </label>
                 <input
                   type="email"
@@ -1022,7 +1022,7 @@ function MembersPageContent() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-400 uppercase mb-1">
-                    ডিপার্টমেন্ট
+                    {language === 'bn' ? 'ডিপার্টমেন্ট' : 'Department'}
                   </label>
                   <select
                     value={newDept}
@@ -1041,7 +1041,7 @@ function MembersPageContent() {
 
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-400 uppercase mb-1">
-                    প্রাথমিক ব্যালেন্স (৳)
+                    {language === 'bn' ? 'প্রাথমিক ব্যালেন্স (৳)' : 'Initial Balance (৳)'}
                   </label>
                   <input
                     type="number"
@@ -1059,14 +1059,14 @@ function MembersPageContent() {
                   onClick={() => setIsAddMemberOpen(false)}
                   className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-xs text-slate-700 dark:text-slate-300 transition-colors"
                 >
-                  বাতিল
+                  {language === 'bn' ? 'বাতিল' : 'Cancel'}
                 </button>
                 <button
                   type="submit"
                   disabled={savingNewMember}
                   className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-amber-600 text-white font-bold text-xs shadow-md disabled:opacity-60"
                 >
-                  {savingNewMember ? 'Saving...' : 'মেম্বার সংরক্ষণ করুন'}
+                  {savingNewMember ? (language === 'bn' ? 'সেভ হচ্ছে...' : 'Saving...') : (language === 'bn' ? 'মেম্বার সংরক্ষণ করুন' : 'Save Member')}
                 </button>
               </div>
             </form>
@@ -1114,7 +1114,7 @@ function MembersPageContent() {
                 Permanently Delete Member?
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                This action is irreversible. The member profile and all associated catering database records will be permanently purged.
+                {language === 'bn' ? 'এই কাজটি আর ফেরানো যাবে না। মেম্বারের প্রোফাইল ও এর সাথে যুক্ত সকল ক্যাটারিং ডাটাবেস রেকর্ড স্থায়ীভাবে মুছে যাবে।' : 'This action is irreversible. The member profile and all associated catering database records will be permanently purged.'}
               </p>
             </div>
 
@@ -1167,7 +1167,7 @@ function MembersPageContent() {
                 onClick={() => setDeleteModalUser(null)}
                 className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs text-slate-700 dark:text-slate-300 font-semibold transition-colors disabled:opacity-50"
               >
-                Cancel
+                {language === 'bn' ? 'বাতিল' : 'Cancel'}
               </button>
 
               <button
@@ -1179,12 +1179,12 @@ function MembersPageContent() {
                 {isDeleting ? (
                   <>
                     <LuxurySpinnerIcon size="xs" />
-                    <span>Purging from Database...</span>
+                    <span>{language === 'bn' ? 'ডাটাবেস থেকে মুছে ফেলা হচ্ছে...' : 'Purging from Database...'}</span>
                   </>
                 ) : (
                   <>
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>Confirm Permanent Delete</span>
+                    <span>{language === 'bn' ? 'স্থায়ীভাবে মুছে ফেলা নিশ্চিত করুন' : 'Confirm Permanent Delete'}</span>
                   </>
                 )}
               </button>

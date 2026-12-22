@@ -390,7 +390,7 @@ function MenuPageContent() {
                   {item.popular && (
                     <div className="absolute top-4 left-4 z-10 px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 shadow-md">
                       <Flame className="w-3 h-3 fill-slate-950" />
-                      <span>Popular</span>
+                      <span>{language === 'bn' ? 'জনপ্রিয়' : 'Popular'}</span>
                     </div>
                   )}
 
@@ -454,7 +454,7 @@ function MenuPageContent() {
 
                     {item.isAvailable === false ? (
                       <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400 px-2 py-0.5 rounded bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800">
-                        Out of Stock
+                        {language === 'bn' ? 'স্টক শেষ' : 'Out of Stock'}
                       </span>
                     ) : countInCart > 0 ? (
                       <div className="flex items-center gap-2 bg-emerald-50 dark:bg-emerald-950 border border-emerald-300 dark:border-emerald-600/60 rounded-xl p-1">
@@ -498,14 +498,14 @@ function MenuPageContent() {
           <div className="w-full max-w-md bg-slate-900 border border-emerald-700/80 rounded-3xl p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <h3 className="font-serif font-bold text-white text-base">
-                {editingItem ? 'খাবার এডিট করুন (Edit Dish)' : 'নতুন খাবার যুক্ত করুন (Add Dish)'}
+                {editingItem ? (language === 'bn' ? 'খাবার এডিট করুন' : 'Edit Dish') : (language === 'bn' ? 'নতুন খাবার যুক্ত করুন' : 'Add New Dish')}
               </h3>
               <button onClick={() => setIsDishModalOpen(false)} className="text-slate-400 hover:text-white">✕</button>
             </div>
 
             <form onSubmit={handleSaveDish} className="space-y-3.5">
               <div>
-                <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">Dish Name (English) *</label>
+                <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">{language === 'bn' ? 'খাবারের নাম (ইংরেজি) *' : 'Dish Name (English) *'}</label>
                 <input
                   type="text"
                   required
@@ -517,7 +517,7 @@ function MenuPageContent() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">নাম (বাংলা)</label>
+                <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">{language === 'bn' ? 'নাম (বাংলা)' : 'Name (Bangla)'}</label>
                 <input
                   type="text"
                   value={dishNameBn}
@@ -529,7 +529,7 @@ function MenuPageContent() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">Price (৳) *</label>
+                  <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">{language === 'bn' ? 'মূল্য (৳) *' : 'Price (৳) *'}</label>
                   <input
                     type="number"
                     required
@@ -541,7 +541,7 @@ function MenuPageContent() {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">Category</label>
+                  <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">{language === 'bn' ? 'ক্যাটাগরি' : 'Category'}</label>
                   <select
                     value={dishCategory}
                     onChange={e => setDishCategory(e.target.value as any)}
@@ -560,7 +560,7 @@ function MenuPageContent() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">Image URL</label>
+                <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">{language === 'bn' ? 'ছবির URL' : 'Image URL'}</label>
                 <input
                   type="text"
                   value={dishImageUrl}
@@ -571,7 +571,7 @@ function MenuPageContent() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">Description</label>
+                <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">{language === 'bn' ? 'বিবরণ' : 'Description'}</label>
                 <textarea
                   value={dishDescription}
                   onChange={e => setDishDescription(e.target.value)}
@@ -587,14 +587,14 @@ function MenuPageContent() {
                   onClick={() => setIsDishModalOpen(false)}
                   className="px-4 py-2 rounded-xl bg-slate-800 text-xs text-slate-300"
                 >
-                  বাতিল
+                  {language === 'bn' ? 'বাতিল' : 'Cancel'}
                 </button>
                 <button
                   type="submit"
                   disabled={savingDish}
                   className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-amber-600 text-slate-950 font-bold text-xs disabled:opacity-60"
                 >
-                  {savingDish ? 'Saving...' : 'সংরক্ষণ করুন'}
+                  {savingDish ? (language === 'bn' ? 'সেভ হচ্ছে...' : 'Saving...') : (language === 'bn' ? 'সংরক্ষণ করুন' : 'Save')}
                 </button>
               </div>
             </form>

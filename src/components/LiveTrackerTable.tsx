@@ -313,10 +313,10 @@ export default function LiveTrackerTable({
                               : 'bg-rose-50 dark:bg-rose-950/80 text-rose-800 dark:text-rose-300 border-rose-300 dark:border-rose-600/60 hover:bg-rose-100'
                             }`}
                         >
-                          <option value="Paid" className="bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400">Paid (পরিশোধ)</option>
-                          <option value="Pending" className="bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-400">Pending (অপেক্ষমাণ)</option>
-                          <option value="Due" className="bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-400">Due (বকেয়া)</option>
-                          <option value="Partial" className="bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-400">Partial</option>
+                          <option value="Paid" className="bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400">{language === 'bn' ? 'পরিশোধ' : 'Paid'}</option>
+                          <option value="Pending" className="bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-400">{language === 'bn' ? 'অপেক্ষমাণ' : 'Pending'}</option>
+                          <option value="Due" className="bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-400">{language === 'bn' ? 'বকেয়া' : 'Due'}</option>
+                          <option value="Partial" className="bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-400">{language === 'bn' ? 'আংশিক' : 'Partial'}</option>
                         </select>
                       ) : (
                         <span className={`inline-block text-xs font-bold py-1 px-3 rounded-full border ${isPaid

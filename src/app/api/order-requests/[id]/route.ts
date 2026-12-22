@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { rateLimit } from '@/lib/rateLimit';
 import { requireUser } from '@/lib/serverAuth';
 import { decideOrderRequest, cancelOrderRequest, OrderRequestError } from '@/lib/orderRequestService';
 
@@ -8,6 +9,8 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const who = await requireUser(request);
   if (who instanceof NextResponse) return who;
+  const limited = await rateLimit(`order-request-act:${who.email}`, 40, 60);
+  if (limited) return limited;
   const { id } = await params;
   const body = await request.json().catch(() => null);
   const action = String(body?.action || '');

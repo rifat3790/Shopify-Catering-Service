@@ -3,6 +3,7 @@ import { getFilteredOrders, createOrder, updateOrder, deleteOrder, getLastOrders
 import { DateFilterType } from '@/lib/dateFilterUtils';
 import { authorizeOrderCreate, authorizeOrderModify, stripPrivilegedOrderFields, resolveEditorMetadata } from '@/lib/orderAccess';
 import { markChanged } from '@/lib/liveSyncServer';
+import { rateLimit } from '@/lib/rateLimit';
 import { runAfterResponse } from '@/lib/runAfterResponse';
 import { notifyOrderPlaced, notifyOrderUpdated, notifyOrderDeleted, findOrderSnapshot } from '@/lib/notificationService';
 
@@ -46,6 +47,9 @@ export async function POST(request: Request) {
     const rawBody = await request.json();
     const authz = await authorizeOrderCreate(request, rawBody);
     if (authz instanceof NextResponse) return authz;
+    // 15 orders a minute per person: enough for an admin entering a queue, stops accidental floods
+    const limited = await rateLimit(`order:${authz.who.email}`, 15, 60);
+    if (limited) return limited;
     const body = authz.body;
     const finalName = body.customerName || body.name || 'Member';
 

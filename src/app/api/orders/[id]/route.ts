@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { rateLimit } from '@/lib/rateLimit';
 import { updateOrder, deleteOrder } from '@/lib/dataStore';
 import { authorizeOrderModify, stripPrivilegedOrderFields, resolveEditorMetadata } from '@/lib/orderAccess';
 import { connectToDatabase } from '@/lib/mongodb';
@@ -41,6 +42,8 @@ export async function PUT(
     const { id } = await params;
     const who = await authorizeOrderModify(request, id);
     if (who instanceof NextResponse) return who;
+    const limited = await rateLimit(`order-edit:${who.email}`, 40, 60);
+    if (limited) return limited;
     const body = await request.json();
     const safeUpdates = stripPrivilegedOrderFields(who, body);
     const [editorMeta, before] = await Promise.all([
@@ -73,6 +76,8 @@ export async function DELETE(
     const { id } = await params;
     const who = await authorizeOrderModify(request, id);
     if (who instanceof NextResponse) return who;
+    const limited = await rateLimit(`order-edit:${who.email}`, 40, 60);
+    if (limited) return limited;
     const snapshot = await findOrderSnapshot(id);
     const ok = await deleteOrder(id);
     if (!ok) {
