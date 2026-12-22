@@ -3,6 +3,7 @@ import { checkAndRunTelegramAutomations, postDutyCompleteReminderIfDue } from '@
 import { pushTodayDutyIfDue, pushCompleteReminderIfDue } from '@/lib/dutyPush';
 import { autoAssignTodayFromRoster, runDailyRosterSync } from '@/lib/rosterService';
 import { markChanged } from '@/lib/liveSyncServer';
+import { runDailyBackupIfDue } from '@/lib/backupService';
 
 export const dynamic = 'force-dynamic';
 // PNG rendering + uploads to several groups can take a while
@@ -25,7 +26,10 @@ async function runAutomationsOnce() {
       const completeReminder = await pushCompleteReminderIfDue();
       const completeReminderGroup = await postDutyCompleteReminderIfDue();
       const result = await checkAndRunTelegramAutomations();
+      // Once a day after 02:00: copy the database into the backup database (never blocks the rest)
+      const backup = await runDailyBackupIfDue().catch(() => null);
       const payload = {
+        backup,
         success: true,
         ...result,
         push: pushResult,

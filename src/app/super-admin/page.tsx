@@ -6,6 +6,7 @@ import AuthGuard from '@/components/AuthGuard';
 import LuxuryLoader, { LuxurySpinnerIcon } from '@/components/LuxuryLoader';
 import OrderControlCard from '@/components/OrderControlCard';
 import StorageMetricsCard from '@/components/StorageMetricsCard';
+import BackupCard from '@/components/BackupCard';
 import TelegramBotPanel from '@/components/TelegramBotPanel';
 import TelegramUsernamesCard from '@/components/TelegramUsernamesCard';
 import LuxuryDatePicker from '@/components/LuxuryDatePicker';
@@ -968,7 +969,10 @@ function SuperAdminDashboardContent() {
           </div>
 
           {superTab === 'storage' ? (
-            <StorageMetricsCard />
+            <div className="space-y-6">
+              <StorageMetricsCard />
+              <BackupCard />
+            </div>
           ) : superTab === 'telegram' ? (
             <div className="space-y-6">
               <TelegramUsernamesCard users={users} />
