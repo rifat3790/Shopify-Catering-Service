@@ -647,7 +647,7 @@ export default function QuickOrderModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in">
-      <div className="relative w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-emerald-800/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <div className="relative w-full max-w-2xl lg:max-w-6xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-emerald-800/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] lg:max-h-[90vh] sc-pop-in">
 
         {/* Modal Header */}
         <div className="bg-slate-50 dark:bg-slate-950 dark:bg-gradient-to-r dark:from-emerald-950/80 dark:via-slate-900 dark:to-emerald-950/60 px-6 py-4 border-b border-slate-200 dark:border-emerald-800/80 flex items-center justify-between text-slate-900 dark:text-white">
@@ -677,7 +677,12 @@ export default function QuickOrderModal({
         </div>
 
         {/* Modal Form Body */}
-        <form onSubmit={handleSubmit} className="p-5 sm:p-6 overflow-y-auto space-y-5">
+        <form
+          onSubmit={handleSubmit}
+          className="p-5 sm:p-6 lg:p-7 overflow-y-auto overscroll-contain space-y-5 lg:space-y-0 lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-7 lg:items-start"
+        >
+          {/* Left column: who, and what to order */}
+          <div className="space-y-5 min-w-0">
 
           {/* Order Cutoff Status Banner */}
           {requestMode ? (
@@ -1009,7 +1014,7 @@ export default function QuickOrderModal({
             )}
 
             {/* Catalog Grid (Always Active & Interactive for Multi-Item Selection) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-56 overflow-y-auto pr-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-56 lg:max-h-[min(52vh,520px)] overflow-y-auto pr-1">
               {effectiveMenuItems.map((item) => {
                 const count = itemQuantities[itemKey(item.name)] || 0;
                 return (
@@ -1063,6 +1068,10 @@ export default function QuickOrderModal({
             </div>
           </div>
 
+          </div>
+
+          {/* Right column: bill, payment and confirm, kept in view while choosing items */}
+          <div className="space-y-5 lg:sticky lg:top-0 lg:p-5 lg:rounded-3xl lg:bg-slate-50/70 lg:dark:bg-slate-950/40 lg:border lg:border-slate-200 lg:dark:border-slate-800">
           {/* Real-time Calculation Summary Box */}
           <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-emerald-900/60 space-y-3">
             <div className="flex items-center justify-between text-sm">
@@ -1304,6 +1313,7 @@ export default function QuickOrderModal({
                 </>
               )}
             </button>
+          </div>
           </div>
         </form>
       </div>

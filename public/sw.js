@@ -1,9 +1,64 @@
-/* Shopify Catering Service — push notification worker.
- * Shows alerts as system notifications (outside the browser tab), even when the site is closed.
- * It does not cache pages or intercept requests. */
+/* Shopify Catering Service — app worker.
+ * 1. Push: shows alerts as system notifications, even when the site is closed.
+ * 2. Speed: keeps the build's static files (JS, CSS, fonts, icons) on the device, so repeat visits and the
+ *    installed app open instantly. Pages, API calls and live data always come from the network (never stale).
+ */
+
+const STATIC_CACHE = 'sc-static-v1';
+const KEEP = [STATIC_CACHE];
 
 self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener('activate', (event) =>
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('sc-') && !KEEP.includes(k)).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  )
+);
+
+/** Content-hashed or long-lived files: safe to serve from cache first. */
+function isStaticAsset(url) {
+  if (url.origin === self.location.origin) {
+    return (
+      url.pathname.startsWith('/_next/static/') ||
+      url.pathname.startsWith('/pwa-icon/') ||
+      url.pathname === '/icon' ||
+      url.pathname === '/apple-icon' ||
+      url.pathname === '/icon.svg' ||
+      url.pathname === '/favicon.ico'
+    );
+  }
+  return url.hostname === 'fonts.gstatic.com' || url.hostname === 'fonts.googleapis.com';
+}
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  let url;
+  try {
+    url = new URL(req.url);
+  } catch (e) {
+    return;
+  }
+  if (!isStaticAsset(url)) return; // network as usual
+
+  event.respondWith(
+    caches.open(STATIC_CACHE).then(async (cache) => {
+      const hit = await cache.match(req);
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res && (res.ok || res.type === 'opaque')) {
+        cache.put(req, res.clone()).catch(() => {});
+        // Keep the cache from growing without limit (old builds' chunks)
+        cache.keys().then((keys) => {
+          if (keys.length > 400) keys.slice(0, keys.length - 400).forEach((k) => cache.delete(k));
+        });
+      }
+      return res;
+    })
+  );
+});
 
 self.addEventListener('push', (event) => {
   let data = {};

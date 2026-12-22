@@ -119,7 +119,7 @@ export default function OrderPopupStack({
   if (!mounted || popups.length === 0) return null;
 
   return createPortal(
-    <div className="fixed z-[9998] bottom-4 inset-x-4 sm:inset-x-auto sm:right-4 sm:w-[360px] flex flex-col gap-2.5 pointer-events-none">
+    <div className="sc-float-bottom fixed z-[9998] bottom-4 inset-x-4 sm:inset-x-auto sm:right-4 sm:w-[360px] flex flex-col gap-2.5 pointer-events-none">
       <style>{`@keyframes sc-popup-progress { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 @keyframes sc-popup-in { from { opacity: 0; transform: translateY(16px) scale(0.98); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { [style*="sc-popup-in"] { animation: none !important; } }`}</style>

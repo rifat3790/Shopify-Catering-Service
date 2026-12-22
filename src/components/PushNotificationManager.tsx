@@ -138,7 +138,7 @@ export default function PushNotificationManager() {
 
   if (showPrompt && permission === 'default') {
     return (
-      <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:bottom-6 z-[9998] sm:w-[400px] rounded-2xl border border-emerald-400/40 bg-slate-900/95 backdrop-blur-xl shadow-2xl shadow-emerald-500/20 p-5">
+      <div className="sc-float-bottom fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:bottom-6 z-[9998] sm:w-[400px] rounded-2xl border border-emerald-400/40 bg-slate-900/95 backdrop-blur-xl shadow-2xl shadow-emerald-500/20 p-5">
         <button
           onClick={later}
           className="absolute top-3 right-3 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
@@ -180,7 +180,7 @@ export default function PushNotificationManager() {
 
   if (showDeniedTip && permission === 'denied') {
     return (
-      <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:bottom-6 z-[9998] sm:w-[400px] rounded-2xl border border-amber-400/40 bg-slate-900/95 backdrop-blur-xl shadow-2xl p-5">
+      <div className="sc-float-bottom fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:bottom-6 z-[9998] sm:w-[400px] rounded-2xl border border-amber-400/40 bg-slate-900/95 backdrop-blur-xl shadow-2xl p-5">
         <button
           onClick={() => {
             localStorage.setItem(DENIED_TIP_KEY, '1');

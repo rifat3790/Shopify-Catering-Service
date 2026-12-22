@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { AuthProvider } from '@/context/AuthContext';
 import { ThemeProvider } from '@/context/ThemeContext';
@@ -11,6 +11,7 @@ import UserActivityTracker from '@/components/UserActivityTracker';
 import DailyDutyNotificationDialog from '@/components/DailyDutyNotificationDialog';
 import LiveSyncPoller from '@/components/LiveSyncPoller';
 import PushNotificationManager from '@/components/PushNotificationManager';
+import PwaInstall from '@/components/PwaInstall';
 import { NotificationProvider } from '@/context/NotificationContext';
 
 export const metadata: Metadata = {
@@ -25,6 +26,16 @@ export const metadata: Metadata = {
     shortcut: '/favicon.ico',
     apple: '/apple-icon',
   },
+  applicationName: 'Shopify Catering',
+  appleWebApp: { capable: true, title: 'Catering', statusBarStyle: 'black-translucent' },
+  formatDetection: { telephone: false },
+};
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: '#05110d',
 };
 
 export default function RootLayout({
@@ -55,6 +66,7 @@ export default function RootLayout({
                 <UserActivityTracker />
                 <DailyDutyNotificationDialog />
                 <PushNotificationManager />
+                <PwaInstall />
                 <div className="flex-1 min-h-0 flex flex-col min-w-0">
                   {children}
                 </div>

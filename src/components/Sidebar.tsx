@@ -36,7 +36,9 @@ import {
   Palette,
   CalendarClock,
   Loader2,
-  Send
+  Send,
+  Plus,
+  LayoutGrid
 } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
 import { useLiveRefresh } from '@/lib/liveSync';
@@ -182,6 +184,32 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
   // Decided from cached settings + live clock: never shows "open" for a moment after a refresh
   const orderAccess = useOrderAccess();
   const isOrderAllowedForMe = orderAccess.ready && orderAccess.allowed;
+
+  // Bottom nav (mobile): hidden in chat, where the message box sits at the bottom
+  const showBottomNav = !(pathname || '').startsWith('/chat');
+  const bnActive = (href: string) => pathname === href || (pathname || '').startsWith(`${href}/`);
+  type BottomItem = { href: string; label: string; icon: React.ComponentType<{ className?: string }>; active: boolean };
+  const bottomItems: BottomItem[] = [];
+  if (isSuper || isRouteAllowed('/menu')) {
+    bottomItems.push({ href: '/menu', label: language === 'bn' ? 'মেনু' : 'Menu', icon: MenuSquare, active: bnActive('/menu') });
+  }
+  if (isSuper || isRouteAllowed('/orders')) {
+    bottomItems.push({ href: '/orders', label: language === 'bn' ? 'অর্ডার' : 'Orders', icon: Receipt, active: bnActive('/orders') });
+  }
+  if (bottomItems.length < 2) {
+    bottomItems.push({ href: '/user', label: language === 'bn' ? 'আমার হাব' : 'My Hub', icon: User, active: bnActive('/user') });
+  }
+  if (bottomItems.length < 2) {
+    bottomItems.push({ href: '/chat', label: language === 'bn' ? 'চ্যাট' : 'Chat', icon: MessageSquare, active: bnActive('/chat') });
+  }
+  bottomItems.push({ href: '/roster', label: language === 'bn' ? 'ডিউটি' : 'Duty', icon: CalendarClock, active: bnActive('/roster') });
+
+  // Lets the page reserve room at the bottom for the nav on phones
+  useEffect(() => {
+    const on = Boolean(user) && showBottomNav;
+    document.body.classList.toggle('sc-has-bottom-nav', on);
+    return () => document.body.classList.remove('sc-has-bottom-nav');
+  }, [user, showBottomNav]);
 
   const handleOrderClick = () => {
     if (!orderAccess.ready) return;
@@ -598,6 +626,59 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
             onClick={() => setMobileOpen(false)}
           />
         </div>
+      )}
+
+      {/* Mobile bottom navigation: the most used pages one tap away */}
+      {user && showBottomNav && (
+        <nav
+          aria-label={language === 'bn' ? 'প্রধান নেভিগেশন' : 'Main navigation'}
+          className="sc-bottom-nav lg:hidden fixed bottom-0 inset-x-0 z-40"
+        >
+          <div className="mx-auto max-w-lg grid grid-cols-5 items-end px-2 pt-1.5">
+            {bottomItems.slice(0, 2).map((it) => (
+              <Link
+                key={it.href}
+                href={it.href}
+                prefetch={true}
+                aria-current={it.active ? 'page' : undefined}
+                className={`sc-bn-item ${it.active ? 'is-active' : ''}`}
+              >
+                <it.icon className="w-[22px] h-[22px]" />
+                <span>{it.label}</span>
+              </Link>
+            ))}
+            <button
+              type="button"
+              onClick={handleOrderClick}
+              disabled={!orderAccess.ready}
+              aria-label={isOrderAllowedForMe ? (language === 'bn' ? 'নতুন অর্ডার' : 'New order') : (language === 'bn' ? 'অর্ডার বন্ধ' : 'Orders closed')}
+              className="sc-bn-fab-wrap"
+            >
+              <span className={`sc-bn-fab ${isOrderAllowedForMe ? '' : 'is-closed'}`}>
+                {!orderAccess.ready ? <Loader2 className="w-6 h-6 animate-spin" /> : isOrderAllowedForMe ? <Plus className="w-7 h-7" /> : <Lock className="w-6 h-6" />}
+              </span>
+              <span className="sc-bn-fab-label">
+                {isOrderAllowedForMe ? (language === 'bn' ? 'অর্ডার' : 'Order') : (language === 'bn' ? 'বন্ধ' : 'Closed')}
+              </span>
+            </button>
+            {bottomItems.slice(2, 3).map((it) => (
+              <Link
+                key={it.href}
+                href={it.href}
+                prefetch={true}
+                aria-current={it.active ? 'page' : undefined}
+                className={`sc-bn-item ${it.active ? 'is-active' : ''}`}
+              >
+                <it.icon className="w-[22px] h-[22px]" />
+                <span>{it.label}</span>
+              </Link>
+            ))}
+            <button type="button" onClick={() => setMobileOpen(true)} className={`sc-bn-item ${mobileOpen ? 'is-active' : ''}`}>
+              <LayoutGrid className="w-[22px] h-[22px]" />
+              <span>{language === 'bn' ? 'আরও' : 'More'}</span>
+            </button>
+          </div>
+        </nav>
       )}
 
       {/* User Profile Settings Modal */}
