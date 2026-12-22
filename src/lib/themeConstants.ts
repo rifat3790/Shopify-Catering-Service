@@ -3,234 +3,234 @@ import { ThemePreset, ThemePresetId, CustomThemeConfig } from './types';
 export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'emerald',
-    name: 'Emerald & Imperial Gold',
-    nameBn: 'রাজকীয় পান্না ও স্বর্ণ',
-    description: 'Classic luxury executive emerald green with warm imperial gold highlights',
-    descriptionBn: 'ক্লাসিক এক্সিকিউটিভ ডার্ক পান্না ও সোনালী আভার কম্বিনেশন',
+    name: 'Emerald & Champagne',
+    nameBn: 'পান্না ও শ্যাম্পেইন',
+    description: 'Calm jade emerald with soft champagne gold on a deep green-black canvas',
+    descriptionBn: 'গভীর সবুজাভ-কালো ক্যানভাসে শান্ত জেড পান্না ও নরম শ্যাম্পেইন গোল্ড',
     tag: 'Signature Executive',
-    primary: '#10b981',        // emerald-500
-    primaryLight: '#34d399',   // emerald-400
-    primaryDark: '#047857',    // emerald-700
-    primaryRgb: '16, 185, 129',
-    accent: '#f59e0b',         // amber-500
-    accentLight: '#fbbf24',    // amber-400
-    accentDark: '#b45309',     // amber-700
-    accentRgb: '245, 158, 11',
-    bgBase: '#030712',         // obsidian slate-950
-    bgCard: '#0b1120',         // midnight slate-900
+    primary: '#4cc9a0',
+    primaryLight: '#73d5b5',
+    primaryDark: '#3b9d7d',
+    primaryRgb: '76, 201, 160',
+    accent: '#d8c08e',
+    accentLight: '#e1cea7',
+    accentDark: '#a8966f',
+    accentRgb: '216, 192, 142',
+    bgBase: '#0a0f0e',
+    bgCard: '#121a18',
     fontHeading: "'Playfair Display', Georgia, serif",
     fontBody: "'Inter', system-ui, sans-serif",
-    previewGradient: 'from-emerald-500 to-amber-500',
+    previewGradient: '',
   },
   {
     id: 'sapphire',
-    name: 'Sapphire & Rose Quartz',
-    nameBn: 'নীলকান্তমণি ও সাইবার রোজ',
-    description: 'Electric cyan sapphire blue paired with glowing neon rose quartz highlights',
-    descriptionBn: 'মডার্ন হাইটেক সায়ান ব্লু ও ভাইব্রেন্ট রোজ পিঙ্ক কম্বিনেশন',
-    tag: 'Cyber Neon High-Tech',
-    primary: '#06b6d4',        // cyan-500
-    primaryLight: '#38bdf8',   // sky-400
-    primaryDark: '#0e7490',    // cyan-700
-    primaryRgb: '6, 182, 212',
-    accent: '#f43f5e',         // rose-500
-    accentLight: '#fb7185',    // rose-400
-    accentDark: '#be123c',     // rose-700
-    accentRgb: '244, 63, 94',
-    bgBase: '#030717',         // deep midnight blue
-    bgCard: '#070f2b',         // deep navy
+    name: 'Sapphire & Ice',
+    nameBn: 'নীলকান্তমণি ও আইস ব্লু',
+    description: 'Soft sapphire blue with icy aqua highlights on a quiet navy night',
+    descriptionBn: 'শান্ত নেভি রাতে নরম স্যাফায়ার নীল ও বরফ-নীল আভা',
+    tag: 'Modern Tech',
+    primary: '#78a9f8',
+    primaryLight: '#96bcfa',
+    primaryDark: '#5e84c1',
+    primaryRgb: '120, 169, 248',
+    accent: '#8fd3e4',
+    accentLight: '#a8ddea',
+    accentDark: '#70a5b2',
+    accentRgb: '143, 211, 228',
+    bgBase: '#090d16',
+    bgCard: '#111827',
     fontHeading: "'Space Grotesk', 'Inter', system-ui, sans-serif",
     fontBody: "'Inter', system-ui, sans-serif",
-    previewGradient: 'from-cyan-500 to-rose-500',
+    previewGradient: '',
   },
   {
     id: 'amethyst',
-    name: 'Amethyst & Sunset Gold',
-    nameBn: 'রাজকীয় ভায়োলেট ও সানসেট গোল্ড',
-    description: 'Regal velvet amethyst purple paired with warm sunset tangerine glow',
-    descriptionBn: 'রাজকীয় বেগুনি ও সানসেট ট্যানজারিন গোল্ডেন কালার কম্বিনেশন',
-    tag: 'Royal Velvet Luxury',
-    primary: '#8b5cf6',        // violet-500
-    primaryLight: '#a78bfa',   // violet-400
-    primaryDark: '#6d28d9',    // violet-700
-    primaryRgb: '139, 92, 246',
-    accent: '#f97316',         // orange-500
-    accentLight: '#fb923c',    // orange-400
-    accentDark: '#c2410c',     // orange-700
-    accentRgb: '249, 115, 22',
-    bgBase: '#090514',         // deep amethyst black
-    bgCard: '#130a28',         // velvet plum
+    name: 'Amethyst & Rose Quartz',
+    nameBn: 'অ্যামেথিস্ট ও রোজ কোয়ার্টজ',
+    description: 'Gentle lavender amethyst blended with dreamy rose quartz on velvet plum-black',
+    descriptionBn: 'মখমলি প্লাম-কালোয় নরম ল্যাভেন্ডার অ্যামেথিস্ট ও স্বপ্নিল রোজ কোয়ার্টজ',
+    tag: 'Royal Velvet',
+    primary: '#a993f5',
+    primaryLight: '#bcabf7',
+    primaryDark: '#8473bf',
+    primaryRgb: '169, 147, 245',
+    accent: '#e7a9c6',
+    accentLight: '#ecbcd3',
+    accentDark: '#b4849a',
+    accentRgb: '231, 169, 198',
+    bgBase: '#0d0b15',
+    bgCard: '#171424',
     fontHeading: "'Cinzel', 'Playfair Display', Georgia, serif",
     fontBody: "'Inter', system-ui, sans-serif",
-    previewGradient: 'from-violet-500 to-orange-500',
+    previewGradient: '',
   },
   {
     id: 'ruby',
-    name: 'Ruby & 24K Gold',
-    nameBn: 'রক্তিম রুবি ও ২৪কে স্বর্ণ',
-    description: 'Passionate crimson ruby paired with pure radiant 24-karat gold shimmer',
-    descriptionBn: 'আভিজাত্যপূর্ণ রক্তিম রুবি ও খাঁটি চকচকে স্বর্ণের যুগলবন্দী',
-    tag: 'Imperial Scarlet',
-    primary: '#ef4444',        // red-500
-    primaryLight: '#f87171',   // red-400
-    primaryDark: '#b91c1c',    // red-700
-    primaryRgb: '239, 68, 68',
-    accent: '#eab308',         // yellow-500
-    accentLight: '#fde047',    // yellow-400
-    accentDark: '#a16207',     // yellow-700
-    accentRgb: '234, 179, 8',
-    bgBase: '#0f0507',         // garnet obsidian
-    bgCard: '#1d090f',         // deep ruby slate
+    name: 'Garnet & Rose Gold',
+    nameBn: 'গারনেট ও রোজ গোল্ড',
+    description: 'Warm dusty garnet with polished rose gold on a deep wine-black canvas',
+    descriptionBn: 'গাঢ় ওয়াইন-কালো ক্যানভাসে উষ্ণ গারনেট ও পালিশড রোজ গোল্ড',
+    tag: 'Fine Dining',
+    primary: '#ec8a8f',
+    primaryLight: '#f0a4a8',
+    primaryDark: '#b86c70',
+    primaryRgb: '236, 138, 143',
+    accent: '#e6bc9c',
+    accentLight: '#eccbb2',
+    accentDark: '#b3937a',
+    accentRgb: '230, 188, 156',
+    bgBase: '#110b0c',
+    bgCard: '#1b1315',
     fontHeading: "'Cinzel', 'Playfair Display', Georgia, serif",
     fontBody: "'Inter', system-ui, sans-serif",
-    previewGradient: 'from-red-500 to-yellow-500',
+    previewGradient: '',
   },
   {
     id: 'arctic',
-    name: 'Ocean Teal & Neon Lime',
-    nameBn: 'মেরিন টিল ও ইলেকট্রিক নিয়ন লাইম',
-    description: 'Crisp deep ocean teal paired with high-energy radiant neon mint highlights',
-    descriptionBn: 'প্রাণবন্ত গভীর সমুদ্র টিল ও ইলেকট্রিক নিয়ন লাইম কম্বিনেশন',
-    tag: 'Clean Energy & Mint',
-    primary: '#14b8a6',        // teal-500
-    primaryLight: '#2dd4bf',   // teal-400
-    primaryDark: '#0f766e',    // teal-700
-    primaryRgb: '20, 184, 166',
-    accent: '#84cc16',         // lime-500
-    accentLight: '#a3e635',    // lime-400
-    accentDark: '#4d7c0f',     // lime-700
-    accentRgb: '132, 204, 22',
-    bgBase: '#020b08',         // abyssal forest
-    bgCard: '#051912',         // ocean spruce
+    name: 'Arctic Teal & Sage',
+    nameBn: 'আর্কটিক টিল ও সেজ',
+    description: 'Fresh glacier teal with calm sage green on a deep ocean-spruce canvas',
+    descriptionBn: 'গভীর সমুদ্র-সবুজ ক্যানভাসে সতেজ টিল ও শান্ত সেজ সবুজ',
+    tag: 'Fresh Organic',
+    primary: '#5ccbbd',
+    primaryLight: '#80d6cc',
+    primaryDark: '#489e93',
+    primaryRgb: '92, 203, 189',
+    accent: '#a9cf9f',
+    accentLight: '#bcdab4',
+    accentDark: '#84a17c',
+    accentRgb: '169, 207, 159',
+    bgBase: '#08100f',
+    bgCard: '#101a19',
     fontHeading: "'Plus Jakarta Sans', 'Inter', system-ui, sans-serif",
     fontBody: "'Inter', system-ui, sans-serif",
-    previewGradient: 'from-teal-500 to-lime-500',
+    previewGradient: '',
   },
   {
     id: 'pearl',
-    name: 'Pearl & Royal Emerald (Light)',
-    nameBn: 'রাজকীয় মুক্তা ও পান্না (লাইট)',
-    description: 'Soft sage-tinted pearl canvas with crisp white cards, rich emerald and warm antique gold',
-    descriptionBn: 'হালকা সেজ-টিন্টেড পার্ল ক্যানভাস, সাদা কার্ড, গাঢ় পান্না ও উষ্ণ অ্যান্টিক গোল্ড',
+    name: 'Porcelain & Jade (Light)',
+    nameBn: 'পোর্সেলিন ও জেড (লাইট)',
+    description: 'Warm porcelain canvas, crisp white cards, deep jade and a touch of brushed brass',
+    descriptionBn: 'উষ্ণ পোর্সেলিন ক্যানভাস, সাদা কার্ড, গাঢ় জেড ও হালকা ব্রাস আভা',
     tag: 'Luxury Executive Light',
-    primary: '#059669',        // emerald-600
-    primaryLight: '#10b981',
-    primaryDark: '#047857',
-    primaryRgb: '5, 150, 105',
-    accent: '#c2860a',         // antique gold
-    accentLight: '#d99e1f',
-    accentDark: '#9a6a06',
-    accentRgb: '194, 134, 10',
-    bgBase: '#f3f6f2',         // pearl with a whisper of sage
+    primary: '#0e7c63',
+    primaryLight: '#439985',
+    primaryDark: '#0b614d',
+    primaryRgb: '14, 124, 99',
+    accent: '#a7834a',
+    accentLight: '#ba9e72',
+    accentDark: '#82663a',
+    accentRgb: '167, 131, 74',
+    bgBase: '#f4f5f1',
     bgCard: '#ffffff',
     fontHeading: "'Playfair Display', Georgia, serif",
     fontBody: "'Inter', system-ui, sans-serif",
-    previewGradient: 'from-emerald-600 to-amber-600',
+    previewGradient: '',
   },
   {
     id: 'ivory',
-    name: 'Ivory & Sapphire (Light)',
-    nameBn: 'আইভরি ও নীলকান্তমণি (লাইট)',
-    description: 'Airy cool-ivory canvas with confident sapphire blue and a vivid coral highlight',
-    descriptionBn: 'হালকা আইভরি ক্যানভাস, আত্মবিশ্বাসী স্যাফায়ার নীল ও উজ্জ্বল কোরাল হাইলাইট',
+    name: 'Cloud & Sapphire (Light)',
+    nameBn: 'ক্লাউড ও নীলকান্তমণি (লাইট)',
+    description: 'Airy cloud-white canvas with refined sapphire and a soft iris highlight',
+    descriptionBn: 'হালকা মেঘ-সাদা ক্যানভাস, মার্জিত স্যাফায়ার নীল ও নরম আইরিস আভা',
     tag: 'Modern Corporate Light',
-    primary: '#2563eb',        // blue-600
-    primaryLight: '#3b82f6',
-    primaryDark: '#1d4ed8',
-    primaryRgb: '37, 99, 235',
-    accent: '#f05a3c',         // coral
-    accentLight: '#f87a5f',
-    accentDark: '#c8412a',
-    accentRgb: '240, 90, 60',
-    bgBase: '#f4f6fb',         // cool ivory
+    primary: '#3157c8',
+    primaryLight: '#5e7cd4',
+    primaryDark: '#26449c',
+    primaryRgb: '49, 87, 200',
+    accent: '#7a68c9',
+    accentLight: '#9789d5',
+    accentDark: '#5f519d',
+    accentRgb: '122, 104, 201',
+    bgBase: '#f5f6fa',
     bgCard: '#ffffff',
     fontHeading: "'Plus Jakarta Sans', 'Inter', system-ui, sans-serif",
     fontBody: "'Inter', system-ui, sans-serif",
-    previewGradient: 'from-blue-600 to-orange-500',
+    previewGradient: '',
   },
   {
     id: 'midnight',
     name: 'Midnight Indigo & Champagne',
     nameBn: 'মিডনাইট ইন্ডিগো ও শ্যাম্পেইন',
-    description: 'Deep midnight indigo with soft glowing champagne gold — calm, rich and elegant',
-    descriptionBn: 'গভীর মিডনাইট ইন্ডিগো ও নরম শ্যাম্পেইন গোল্ড — শান্ত, অভিজাত ও মার্জিত',
+    description: 'Soft periwinkle indigo and muted champagne over a calm midnight canvas',
+    descriptionBn: 'শান্ত মিডনাইট ক্যানভাসে নরম পেরিউইঙ্কল ইন্ডিগো ও হালকা শ্যাম্পেইন',
     tag: 'Evening Gala',
-    primary: '#818cf8',        // indigo-400
-    primaryLight: '#a5b4fc',
-    primaryDark: '#6366f1',
-    primaryRgb: '129, 140, 248',
-    accent: '#e9c46a',         // champagne gold
-    accentLight: '#f2d78f',
-    accentDark: '#c9a24a',
-    accentRgb: '233, 196, 106',
-    bgBase: '#07081a',         // midnight
-    bgCard: '#0f1230',         // deep indigo
+    primary: '#8e9cf2',
+    primaryLight: '#a7b2f5',
+    primaryDark: '#6f7abd',
+    primaryRgb: '142, 156, 242',
+    accent: '#dcc694',
+    accentLight: '#e4d3ac',
+    accentDark: '#ac9a73',
+    accentRgb: '220, 198, 148',
+    bgBase: '#0a0b17',
+    bgCard: '#131527',
     fontHeading: "'Playfair Display', Georgia, serif",
     fontBody: "'Inter', system-ui, sans-serif",
-    previewGradient: 'from-indigo-400 to-amber-300',
+    previewGradient: '',
   },
   {
     id: 'aurora',
-    name: 'Aurora Cyan & Lavender',
-    nameBn: 'অরোরা সায়ান ও ল্যাভেন্ডার',
-    description: 'Northern-lights glow: icy aqua blending into dreamy lavender over a deep night sky',
-    descriptionBn: 'নর্দার্ন লাইটসের আভা: বরফ-নীল অ্যাকোয়া ও স্বপ্নিল ল্যাভেন্ডার, গভীর রাতের আকাশে',
+    name: 'Aurora Aqua & Lavender',
+    nameBn: 'অরোরা অ্যাকোয়া ও ল্যাভেন্ডার',
+    description: 'Northern-lights aqua drifting into soft lavender over a deep night sky',
+    descriptionBn: 'গভীর রাতের আকাশে নর্দার্ন লাইটসের অ্যাকোয়া ও নরম ল্যাভেন্ডার',
     tag: 'Northern Lights',
-    primary: '#2dd4bf',        // aqua
-    primaryLight: '#5eead4',
-    primaryDark: '#14b8a6',
-    primaryRgb: '45, 212, 191',
-    accent: '#c084fc',         // lavender
-    accentLight: '#d8b4fe',
-    accentDark: '#a855f7',
-    accentRgb: '192, 132, 252',
-    bgBase: '#050a14',         // night sky
-    bgCard: '#0b1424',
+    primary: '#62cfc3',
+    primaryLight: '#85dad0',
+    primaryDark: '#4ca198',
+    primaryRgb: '98, 207, 195',
+    accent: '#b3a5f0',
+    accentLight: '#c4b9f3',
+    accentDark: '#8c81bb',
+    accentRgb: '179, 165, 240',
+    bgBase: '#080c14',
+    bgCard: '#101623',
     fontHeading: "'Space Grotesk', 'Inter', system-ui, sans-serif",
     fontBody: "'Inter', system-ui, sans-serif",
-    previewGradient: 'from-teal-400 to-purple-400',
+    previewGradient: '',
   },
   {
     id: 'rosegold',
-    name: 'Rose Gold & Plum',
-    nameBn: 'রোজ গোল্ড ও প্লাম',
-    description: 'Blush rose gold with soft peach shimmer on a velvety dark plum — warm and graceful',
-    descriptionBn: 'ব্লাশ রোজ গোল্ড ও নরম পিচ আভা, মখমলি গাঢ় প্লাম ব্যাকগ্রাউন্ডে — উষ্ণ ও মনোমুগ্ধকর',
+    name: 'Blush Rose & Peach',
+    nameBn: 'ব্লাশ রোজ ও পিচ',
+    description: 'Dusty blush rose with warm peach gold on a cosy dark plum',
+    descriptionBn: 'আরামদায়ক গাঢ় প্লামে ডাস্টি ব্লাশ রোজ ও উষ্ণ পিচ গোল্ড',
     tag: 'Boutique Blush',
-    primary: '#f0849c',        // rose gold pink
-    primaryLight: '#f5a3b6',
-    primaryDark: '#db5f7c',
-    primaryRgb: '240, 132, 156',
-    accent: '#f6c28b',         // peach champagne
-    accentLight: '#f9d4ab',
-    accentDark: '#e0a066',
-    accentRgb: '246, 194, 139',
-    bgBase: '#110811',         // dark plum
-    bgCard: '#1d0f1d',
+    primary: '#e597a8',
+    primaryLight: '#ebaebb',
+    primaryDark: '#b37683',
+    primaryRgb: '229, 151, 168',
+    accent: '#e8c0a2',
+    accentLight: '#edceb6',
+    accentDark: '#b5967e',
+    accentRgb: '232, 192, 162',
+    bgBase: '#110c10',
+    bgCard: '#1b1419',
     fontHeading: "'Cinzel', 'Playfair Display', Georgia, serif",
     fontBody: "'Inter', system-ui, sans-serif",
-    previewGradient: 'from-pink-400 to-orange-200',
+    previewGradient: '',
   },
   {
     id: 'mocha',
-    name: 'Mocha Caramel & Terracotta',
-    nameBn: 'মোকা ক্যারামেল ও টেরাকোটা',
-    description: 'Cosy café palette: golden caramel and terracotta spice over rich roasted mocha',
-    descriptionBn: 'ক্যাফে-স্টাইল উষ্ণ প্যালেট: সোনালী ক্যারামেল ও টেরাকোটা, গাঢ় রোস্টেড মোকার উপর',
+    name: 'Mocha Caramel & Clay',
+    nameBn: 'মোকা ক্যারামেল ও ক্লে',
+    description: 'Cosy café caramel with soft clay terracotta over rich roasted mocha',
+    descriptionBn: 'গাঢ় রোস্টেড মোকার উপর ক্যাফে-স্টাইল ক্যারামেল ও নরম ক্লে টেরাকোটা',
     tag: 'Artisan Café',
-    primary: '#e0a85e',        // caramel
-    primaryLight: '#ebc184',
-    primaryDark: '#c88a3c',
-    primaryRgb: '224, 168, 94',
-    accent: '#e07a5f',         // terracotta
-    accentLight: '#ea9984',
-    accentDark: '#c45d43',
-    accentRgb: '224, 122, 95',
-    bgBase: '#0e0a07',         // roasted mocha
-    bgCard: '#1a130e',
+    primary: '#d9a86c',
+    primaryLight: '#e1bb8c',
+    primaryDark: '#a98354',
+    primaryRgb: '217, 168, 108',
+    accent: '#cf9478',
+    accentLight: '#daac96',
+    accentDark: '#a1735e',
+    accentRgb: '207, 148, 120',
+    bgBase: '#100d0a',
+    bgCard: '#1a1511',
     fontHeading: "'Playfair Display', Georgia, serif",
     fontBody: "'Inter', system-ui, sans-serif",
-    previewGradient: 'from-amber-400 to-orange-500',
+    previewGradient: '',
   },
 ];
 
@@ -256,6 +256,36 @@ export function adjustBrightness(hex: string, percent: number): string {
   const newG = Math.min(255, Math.max(0, Math.round(g * factor)));
   const newB = Math.min(255, Math.max(0, Math.round(b * factor)));
   return `#${((1 << 24) + (newR << 16) + (newG << 8) + newB).toString(16).slice(1)}`;
+}
+
+export function mixHex(a: string, b: string, t: number): string {
+  const A = hexToRgb(a);
+  const B = hexToRgb(b);
+  const ch = (x: number, y: number) => Math.max(0, Math.min(255, Math.round(x * (1 - t) + y * t)));
+  const r = ch(A.r, B.r), g = ch(A.g, B.g), bl = ch(A.b, B.b);
+  return `#${((1 << 24) + (r << 16) + (g << 8) + bl).toString(16).slice(1)}`;
+}
+
+function relLuminance(hex: string): number {
+  const { r, g, b } = hexToRgb(hex);
+  const lin = (v: number) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+export function contrastRatio(a: string, b: string): number {
+  const la = relLuminance(a);
+  const lb = relLuminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/** Moves `hex` toward `toward` in small steps until it reaches `ratio` contrast against `against`. */
+export function ensureContrast(hex: string, against: string, ratio: number, toward: string): string {
+  let c = hex;
+  for (let i = 0; i < 40 && contrastRatio(c, against) < ratio; i++) c = mixHex(c, toward, 0.06);
+  return c;
 }
 
 export function isLightColor(hex: string): boolean {
@@ -285,6 +315,19 @@ export function generateThemeCSS(
 
   const isLight = isLightColor(bgBaseHex);
 
+  // Tonal button colours: same hue family as the primary, tilted only slightly
+  // toward the accent, so CTAs look solid and calm instead of two-colour neon.
+  let btnFrom: string;
+  let btnTo: string;
+  if (isLight) {
+    btnFrom = ensureContrast(primaryHex, '#ffffff', 4.6, '#000000');
+    btnTo = ensureContrast(mixHex(mixHex(btnFrom, accentHex, 0.28), '#000000', 0.1), '#ffffff', 4.6, '#000000');
+  } else {
+    btnFrom = ensureContrast(mixHex(primaryHex, '#ffffff', 0.06), '#0b1020', 7, '#ffffff');
+    btnTo = ensureContrast(mixHex(primaryHex, accentHex, 0.32), '#0b1020', 7, '#ffffff');
+  }
+  const btnFromRgb = hexToRgb(btnFrom).rgbString;
+
   if (isLight) {
     // ========================================================
     // LIGHT THEME STYLING & HIGH-CONTRAST ENGINE (A TO Z)
@@ -310,6 +353,10 @@ export function generateThemeCSS(
 
   --theme-font-heading: ${fontHeading};
   --theme-font-body: ${fontBody};
+
+  --theme-btn-from: ${btnFrom};
+  --theme-btn-to: ${btnTo};
+  --theme-btn-rgb: ${btnFromRgb};
 
   /* Readable deep tones of this theme's own colours for text on light surfaces */
   --tl-primary-ink: color-mix(in srgb, ${primaryHex} 74%, #000);
@@ -369,7 +416,7 @@ div[class*="from-slate-950"],
 section[class*="from-slate-950"],
 div[class*="from-slate-900"],
 section[class*="from-slate-900"] {
-  background-image: linear-gradient(135deg, rgba(var(--theme-primary-rgb), 0.10), var(--tl-surface) 50%, rgba(var(--theme-accent-rgb), 0.08)) !important;
+  background-image: linear-gradient(135deg, rgba(var(--theme-primary-rgb), 0.07), var(--tl-surface) 55%, rgba(var(--theme-accent-rgb), 0.05)) !important;
   background-color: var(--tl-surface) !important;
   border-color: #e2e8f0 !important;
 }
@@ -414,10 +461,10 @@ aside [class*="hover:bg-slate-900"]:hover {
 aside nav a[class*="bg-emerald-900"],
 aside nav a[class*="border-emerald-500"],
 aside nav a[class*="from-emerald-950"] {
-  background-image: linear-gradient(135deg, var(--theme-primary), var(--theme-accent)) !important;
+  background-image: linear-gradient(135deg, var(--theme-btn-from), var(--theme-btn-to)) !important;
   color: #ffffff !important;
   border-color: transparent !important;
-  box-shadow: 0 4px 12px -2px rgba(var(--theme-primary-rgb), 0.3) !important;
+  box-shadow: 0 6px 16px -6px rgba(var(--theme-btn-rgb), 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
   font-weight: 700 !important;
 }
 
@@ -499,8 +546,10 @@ a[class*="from-amber-"],
 [role="button"][class*="from-teal-"],
 .btn-solid,
 .btn-gradient {
-  background-image: linear-gradient(135deg, var(--theme-primary), var(--theme-accent)) !important;
+  background-image: linear-gradient(135deg, var(--theme-btn-from), var(--theme-btn-to)) !important;
   color: #ffffff !important;
+  border-color: transparent !important;
+  box-shadow: 0 6px 18px -8px rgba(var(--theme-btn-rgb), 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
 }
 
 button[class*="from-"] *,
@@ -779,6 +828,10 @@ div[class*="border-t"] span[class*="flex"] {
 
   --theme-font-heading: ${fontHeading};
   --theme-font-body: ${fontBody};
+
+  --theme-btn-from: ${btnFrom};
+  --theme-btn-to: ${btnTo};
+  --theme-btn-rgb: ${btnFromRgb};
 }
 
 /* 1. Base Typography & Fonts */
@@ -819,15 +872,15 @@ div[class*="from-emerald-950"],
 section[class*="from-emerald-950"],
 header[class*="from-emerald-950"] {
   background-color: var(--theme-bg-card, #0b1120) !important;
-  background-image: linear-gradient(135deg, rgba(var(--theme-primary-rgb), 0.22), var(--theme-bg-card, #0b1120) 50%, rgba(var(--theme-accent-rgb), 0.16)) !important;
+  background-image: linear-gradient(135deg, rgba(var(--theme-primary-rgb), 0.13), var(--theme-bg-card, #0b1120) 55%, rgba(var(--theme-accent-rgb), 0.07)) !important;
 }
 
 /* Sidebar User Profile Card in Dark Mode */
 aside [class*="rounded-2xl"][class*="from-emerald-950"],
 aside [class*="rounded-2xl"][class*="bg-slate-100"] {
   background-color: var(--theme-bg-card, #0b1120) !important;
-  background-image: linear-gradient(135deg, rgba(var(--theme-primary-rgb), 0.2), var(--theme-bg-base, #030712)) !important;
-  border-color: rgba(var(--theme-primary-rgb), 0.3) !important;
+  background-image: linear-gradient(135deg, rgba(var(--theme-primary-rgb), 0.12), var(--theme-bg-base, #030712)) !important;
+  border-color: rgba(var(--theme-primary-rgb), 0.2) !important;
 }
 
 /* 6. Button & CTA Gradients */
@@ -839,8 +892,8 @@ a[class*="from-teal-"],
 [role="button"][class*="from-teal-"],
 div[class*="p-[2px]"][class*="from-emerald-"],
 div[class*="p-[2px]"][class*="from-teal-"] {
-  --tw-gradient-from: var(--theme-primary) var(--tw-gradient-from-position) !important;
-  --tw-gradient-to: rgba(var(--theme-primary-rgb), 0) var(--tw-gradient-to-position) !important;
+  --tw-gradient-from: var(--theme-btn-from) var(--tw-gradient-from-position) !important;
+  --tw-gradient-to: rgba(var(--theme-btn-rgb), 0) var(--tw-gradient-to-position) !important;
   --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to) !important;
 }
 
@@ -864,6 +917,16 @@ a[class*="to-gold-"] {
   --tw-gradient-to: var(--theme-accent) var(--tw-gradient-to-position) !important;
 }
 
+/* Brand CTAs (green -> gold in the markup) become one calm tonal gradient */
+button[class*="from-emerald-"][class*="to-"],
+button[class*="from-teal-"][class*="to-"],
+a[class*="from-emerald-"][class*="to-"],
+a[class*="from-teal-"][class*="to-"],
+[role="button"][class*="from-emerald-"][class*="to-"] {
+  --tw-gradient-to: var(--theme-btn-to) var(--tw-gradient-to-position) !important;
+  box-shadow: 0 8px 22px -10px rgba(var(--theme-btn-rgb), 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
+}
+
 button[class*="to-emerald-"],
 button[class*="to-teal-"],
 a[class*="to-emerald-"],
@@ -871,22 +934,15 @@ a[class*="to-teal-"] {
   --tw-gradient-to: var(--theme-primary) var(--tw-gradient-to-position) !important;
 }
 
-button[class*="via-emerald-"],
-button[class*="via-teal-"],
-a[class*="via-emerald-"],
-a[class*="via-teal-"] {
-  --tw-gradient-stops: var(--tw-gradient-from), var(--theme-primary-light) var(--tw-gradient-via-position), var(--tw-gradient-to) !important;
-}
-
-button[class*="via-amber-"],
-a[class*="via-amber-"] {
-  --tw-gradient-stops: var(--tw-gradient-from), var(--theme-accent-light) var(--tw-gradient-via-position), var(--tw-gradient-to) !important;
+button[class*="via-"],
+a[class*="via-"] {
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to) !important;
 }
 
 /* High contrast text on bright luxury gradients in all themes */
 button[class*="from-"],
 a[class*="from-"].bg-gradient-to-r {
-  color: #020617 !important;
+  color: #0b1020 !important;
   font-weight: 700 !important;
 }
 button[class*="from-"] svg,
@@ -899,7 +955,7 @@ a[class*="from-"].bg-gradient-to-r svg {
 [class*="bg-emerald-500"]:not([class*="/"]),
 [class*="bg-teal-600"]:not([class*="/"]),
 [class*="bg-teal-500"]:not([class*="/"]) {
-  background-color: var(--theme-primary) !important;
+  background-color: var(--theme-btn-from) !important;
   color: #030712 !important;
 }
 
@@ -947,23 +1003,23 @@ a[class*="from-"].bg-gradient-to-r svg {
 }
 
 [class*="text-slate-100"] {
-  color: #ffffff !important;
+  color: #eef1f5 !important;
 }
 
 [class*="text-slate-200"] {
-  color: #f1f5f9 !important;
+  color: #e2e6ec !important;
 }
 
 [class*="text-slate-300"] {
-  color: #e2e8f0 !important;
+  color: #c9cfd8 !important;
 }
 
 [class*="text-slate-400"] {
-  color: #cbd5e1 !important;
+  color: #a3abb8 !important;
 }
 
 [class*="text-slate-500"] {
-  color: #94a3b8 !important;
+  color: #858e9c !important;
 }
 
 /* 9. Borders & Dividers */
@@ -972,12 +1028,12 @@ a[class*="from-"].bg-gradient-to-r svg {
 }
 
 [class*="border-amber-"] {
-  border-color: rgba(var(--theme-accent-rgb), 0.38) !important;
+  border-color: rgba(var(--theme-accent-rgb), 0.3) !important;
 }
 
 [class*="border-slate-800"],
 [class*="border-slate-700"] {
-  border-color: rgba(var(--theme-primary-rgb), 0.16) !important;
+  border-color: rgba(var(--theme-primary-rgb), 0.12) !important;
 }
 
 /* 10. Soft Tints & Badges */
@@ -1003,8 +1059,8 @@ input, select, textarea {
 }
 
 input:focus, select:focus, textarea:focus {
-  border-color: var(--theme-accent) !important;
-  box-shadow: 0 0 0 1px var(--theme-accent) !important;
+  border-color: var(--theme-primary) !important;
+  box-shadow: 0 0 0 3px rgba(var(--theme-primary-rgb), 0.18) !important;
 }
 
 /* 12. Scrollbars */

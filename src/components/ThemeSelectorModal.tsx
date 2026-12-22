@@ -225,6 +225,24 @@ export default function ThemeSelectorModal() {
                       {language === 'bn' ? preset.descriptionBn : preset.description}
                     </p>
 
+                    {/* Mini live preview: canvas, card and the tonal button */}
+                    <div
+                      className="mb-3 rounded-xl p-2.5 flex items-center gap-2 border border-black/5"
+                      style={{ backgroundColor: preset.bgBase }}
+                      aria-hidden="true"
+                    >
+                      <div className="flex-1 rounded-lg px-2.5 py-2" style={{ backgroundColor: preset.bgCard, boxShadow: '0 1px 3px rgba(0,0,0,0.12)' }}>
+                        <div className="h-1.5 w-10 rounded-full mb-1.5" style={{ backgroundColor: preset.primary, opacity: 0.9 }} />
+                        <div className="h-1.5 w-16 rounded-full" style={{ backgroundColor: preset.accent, opacity: 0.55 }} />
+                      </div>
+                      <div
+                        className="h-7 px-3 rounded-lg flex items-center"
+                        style={{ backgroundImage: `linear-gradient(135deg, ${preset.primary}, ${preset.primaryDark})` }}
+                      >
+                        <div className="h-1.5 w-8 rounded-full" style={{ backgroundColor: preset.bgBase.startsWith('#f') ? '#ffffff' : '#0b1020', opacity: 0.85 }} />
+                      </div>
+                    </div>
+
                     {/* Dual Swatch Bar */}
                     <div className="flex items-center justify-between pt-2.5 border-t border-slate-800/80">
                       <div className="flex items-center gap-2">

@@ -193,6 +193,20 @@ function SuperAdminDashboardContent() {
     }
   };
 
+  const [manualRefreshing, setManualRefreshing] = useState(false);
+  const handleManualRefresh = async () => {
+    if (manualRefreshing) return;
+    setManualRefreshing(true);
+    const started = Date.now();
+    try {
+      await fetchUsers();
+    } finally {
+      const wait = Math.max(0, 600 - (Date.now() - started));
+      setTimeout(() => setManualRefreshing(false), wait);
+    }
+  };
+
+
   const handleToggleRoute = (role: 'admin' | 'user', route: string) => {
     permsDirtyRef.current = true;
     setRoutePerms(prev => {
@@ -719,11 +733,13 @@ function SuperAdminDashboardContent() {
               </button>
 
               <button
-                onClick={() => fetchUsers()}
-                className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-800 text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-sm"
+                onClick={handleManualRefresh}
+                disabled={manualRefreshing}
+                aria-busy={manualRefreshing}
+                className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-800 text-xs font-semibold transition-colors disabled:opacity-80 disabled:cursor-wait flex items-center gap-1.5 shadow-sm"
               >
-                <RefreshCw className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span>রিফ্রেশ</span>
+                <RefreshCw className={`w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 ${manualRefreshing ? 'animate-spin' : ''}`} />
+                <span>{manualRefreshing ? 'Refreshing…' : 'Refresh'}</span>
               </button>
 
               <Link
