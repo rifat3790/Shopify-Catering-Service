@@ -664,13 +664,13 @@ function nameFor(state: RosterState, email: string) {
 }
 
 /** The member on the next working day after today (confirmed or scheduled), for announcements. */
-export async function getNextDutyAfterToday(): Promise<{ date: string; name: string; confirmed: boolean } | null> {
+export async function getNextDutyAfterToday(): Promise<{ date: string; name: string; email: string; confirmed: boolean } | null> {
   try {
     const state = await loadRosterState();
     const d = state.result.days.find((x) => x.date > state.result.today && x.kind !== 'open');
     if (!d) return null;
-    if (d.kind === 'assigned' && d.duty) return { date: d.date, name: d.duty.assignedUserName, confirmed: true };
-    if (d.suggestion) return { date: d.date, name: nameFor(state, d.suggestion.email), confirmed: false };
+    if (d.kind === 'assigned' && d.duty) return { date: d.date, name: d.duty.assignedUserName, email: norm(d.duty.assignedUserEmail), confirmed: true };
+    if (d.suggestion) return { date: d.date, name: nameFor(state, d.suggestion.email), email: d.suggestion.email, confirmed: false };
     return null;
   } catch {
     return null;
@@ -806,12 +806,14 @@ export async function runDailyRosterSync(): Promise<string | null> {
         .filter((d) => d.kind !== 'open')
         .slice(0, 5)
         .map((d) => {
-          const who = d.kind === 'assigned' ? d.duty!.assignedUserName : nameFor(state, d.suggestion!.email);
-          return `${d.date === todayStr ? 'Today' : shortDay(d.date)}: ${who}`;
+          const email = d.kind === 'assigned' ? norm(d.duty!.assignedUserEmail) : d.suggestion!.email;
+          const name = d.kind === 'assigned' ? d.duty!.assignedUserName : nameFor(state, d.suggestion!.email);
+          return { day: d.date === todayStr ? 'Today' : shortDay(d.date), email, name };
         });
       const { announceRosterChangeOnTelegram } = await import('./telegramService');
       await announceRosterChangeOnTelegram({
         missedName: missed.assignedUserName,
+        missedEmail: norm(missed.assignedUserEmail),
         missedDate: shortDay(missed.date),
         againDate: nextDate ? (nextDate === todayStr ? 'today' : shortDay(nextDate)) : '',
         upcoming,

@@ -10,6 +10,7 @@ import { runAfterResponse } from './runAfterResponse';
 import { DatabaseUnavailableError } from './mongodb';
 import DutyAssignment from './models/DutyAssignment';
 import { getHolidayToday } from './orderControl';
+import { getTelegramUsernames, mentionHtml } from './telegramUsernames';
 
 export const DEFAULT_TELEGRAM_BOT_TOKEN =
   process.env.TELEGRAM_BOT_TOKEN || ''; // real token lives in env or the DB settings — never in source
@@ -441,10 +442,10 @@ export async function sendMorningOrderReminder(
 async function nextDutyLine(): Promise<string | null> {
   try {
     const { getNextDutyAfterToday } = await import('./rosterService');
-    const n = await getNextDutyAfterToday();
+    const [n, usernames] = await Promise.all([getNextDutyAfterToday(), getTelegramUsernames()]);
     if (!n) return null;
     const day = new Date(`${n.date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
-    return `⏭️ <b>Next duty</b> (${escapeHtml(day)}): <b>${escapeHtml(n.name)}</b>${n.confirmed ? '' : ' <i>(by roster serial)</i>'}`;
+    return `⏭️ <b>Next duty</b> (${escapeHtml(day)}): ${mentionHtml(usernames, n.email, n.name)}${n.confirmed ? '' : ' <i>(by roster serial)</i>'}`;
   } catch {
     return null;
   }
@@ -453,9 +454,10 @@ async function nextDutyLine(): Promise<string | null> {
 /** Posts a roster change (a duty that was not completed, and the updated order) to every active group. */
 export async function announceRosterChangeOnTelegram(input: {
   missedName: string;
+  missedEmail?: string;
   missedDate: string;
   againDate: string;
-  upcoming: string[];
+  upcoming: { day: string; email: string; name: string }[];
 }): Promise<number> {
   if (await getHolidayToday()) return 0; // holiday: no group messages
   const settings = await getTelegramSettings();
@@ -463,17 +465,18 @@ export async function announceRosterChangeOnTelegram(input: {
   const activeGroups = (settings.groups || []).filter((g) => g.enabled && g.chatId.trim());
   if (!activeGroups.length) return 0;
   const website = (settings.websiteUrl || DEFAULT_WEBSITE_URL).replace(/\/+$/, '');
+  const usernames = await getTelegramUsernames();
   const text = [
     `🔄 <b>DUTY ROSTER UPDATED</b>`,
     ``,
-    `<b>${escapeHtml(input.missedName)}</b>'s duty on ${escapeHtml(input.missedDate)} was not marked completed,`,
+    `${mentionHtml(usernames, input.missedEmail, input.missedName)}'s duty on ${escapeHtml(input.missedDate)} was not marked completed,`,
     input.againDate
       ? `so ${escapeHtml(input.missedName)} keeps the serial and is on duty again <b>${escapeHtml(input.againDate)}</b>.`
       : `so ${escapeHtml(input.missedName)} keeps the serial and goes on the next available day.`,
     `Everyone after moves one day later.`,
     ``,
     `<b>Updated order</b>`,
-    ...input.upcoming.map((l, i) => `${i + 1}. ${escapeHtml(l)}`),
+    ...input.upcoming.map((l, i) => `${i + 1}. ${escapeHtml(l.day)}: ${mentionHtml(usernames, l.email, l.name)}`),
     ``,
     `🔗 <a href="${escapeHtml(website)}/roster">View duty roster</a>`,
   ].join('\n');
@@ -490,6 +493,73 @@ export async function announceRosterChangeOnTelegram(input: {
     if (r.ok) sent++;
   }
   return sent;
+}
+
+/**
+ * Group reminder at the "mark completed" time (default 10:00 BDT): today's duty member is mentioned and
+ * asked to mark the duty completed on the roster. Posted once per day, only while the duty is still not
+ * completed, never on a holiday. Called by the scheduler every minute.
+ */
+export async function postDutyCompleteReminderIfDue(): Promise<string | null> {
+  try {
+    const { todayStr, totalMinutes } = getBangladeshTimeInfo();
+    if (totalMinutes < (await getDutyCompleteReminderMinutes())) return null;
+    await connectToDatabase();
+    if (!DutyAssignment) return null;
+    const duty: any = await DutyAssignment.findOne({ date: todayStr }).lean();
+    if (!duty?.assignedUserEmail || duty.status === 'completed') return null;
+    const key = `${todayStr}|${String(duty.assignedUserEmail).toLowerCase()}`;
+    if (duty.telegramCompleteReminderFor === key) return null;
+    if (await getHolidayToday()) return null;
+    const settings = await getTelegramSettings();
+    if (!settings.botEnabled || !settings.dutyAlertEnabled) return null;
+    const activeGroups = (settings.groups || []).filter((g) => g.enabled && g.chatId.trim());
+    if (!activeGroups.length) return null;
+
+    // Claim first so overlapping scheduler runs post it once
+    const claimed = await DutyAssignment.findOneAndUpdate(
+      { date: todayStr, status: { $ne: 'completed' }, telegramCompleteReminderFor: { $ne: key } },
+      { $set: { telegramCompleteReminderFor: key } },
+      { new: true }
+    );
+    if (!claimed) return null;
+
+    const usernames = await getTelegramUsernames();
+    const who = mentionHtml(usernames, duty.assignedUserEmail, duty.assignedUserName);
+    const website = (settings.websiteUrl || DEFAULT_WEBSITE_URL).replace(/\/+$/, '');
+    const text = [
+      `✅ <b>DUTY COMPLETION REMINDER</b>`,
+      ``,
+      `${who}, today's catering duty is not marked <b>completed</b> yet.`,
+      `Once it is done, please open the roster and press <b>“Completed”</b>.`,
+      `<i>If it stays unmarked, you remain first in line and go again on the next working day.</i>`,
+      ``,
+      `আজকের ক্যাটারিং ডিউটি শেষ হলে রোস্টারে “সম্পন্ন” চাপুন।`,
+      ``,
+      `🔗 <a href="${escapeHtml(website)}/roster">Mark completed on the roster</a>`,
+    ].join('\n');
+
+    let sent = 0;
+    for (const grp of activeGroups) {
+      const r = await sendTelegramTextMessage(settings.botToken, grp.chatId.trim(), text);
+      await appendTelegramLog({
+        type: 'duty',
+        status: r.ok ? 'success' : 'error',
+        groupId: r.migratedTo || grp.chatId,
+        message: r.ok ? `Completion reminder sent for ${duty.assignedUserName} (${todayStr})` : `${grp.label || grp.chatId}: ${r.error || 'Failed'}`,
+      });
+      if (r.ok) sent++;
+    }
+    if (!sent) {
+      // Nothing delivered: release the claim so the next run retries
+      await DutyAssignment.updateOne({ date: todayStr, telegramCompleteReminderFor: key }, { $set: { telegramCompleteReminderFor: '' } });
+      return 'telegram_complete_reminder_failed_will_retry';
+    }
+    return `telegram_complete_reminder_${todayStr}`;
+  } catch (e) {
+    console.warn('postDutyCompleteReminderIfDue error:', e);
+    return null;
+  }
 }
 
 export async function sendTelegramDutyNotification(
@@ -519,7 +589,8 @@ export async function sendTelegramDutyNotification(
       ? duty.date
       : d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
   })();
-  const nextLine = await nextDutyLine();
+  const [nextLine, usernames] = await Promise.all([nextDutyLine(), getTelegramUsernames()]);
+  const who = mentionHtml(usernames, duty.assignedUserEmail, duty.assignedUserName);
   const assignment = autoAssigned
     ? 'Automatically assigned by the duty roster (serial rotation)'
     : `Assigned by ${escapeHtml(duty.assignedByName || 'Administrator')}`;
@@ -532,7 +603,7 @@ export async function sendTelegramDutyNotification(
     `${(() => { const h = getBangladeshTimeInfo().hours; return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Hello'; })()}, team! 👋`,
     `Today's catering duty is with:`,
     ``,
-    `👤 <b>${escapeHtml(duty.assignedUserName)}</b>`,
+    `👤 ${who}${who.startsWith('@') ? ` (<b>${escapeHtml(duty.assignedUserName)}</b>)` : ''}`,
     duty.assignedUserPhone ? `📞 <code>${escapeHtml(duty.assignedUserPhone)}</code>` : null,
     `🗂️ ${assignment}`,
     ``,
@@ -540,7 +611,7 @@ export async function sendTelegramDutyNotification(
     tasksList,
     duty.instructions ? `\n📝 <b>Note:</b> <i>${escapeHtml(duty.instructions)}</i>` : null,
     ``,
-    `${escapeHtml(duty.assignedUserName)}, thank you for taking care of the team today. 🙏`,
+    `${who}, thank you for taking care of the team today. 🙏`,
     `Everyone else — please keep your payment ready and place your order before the cutoff.`,
     nextLine ? `\n${nextLine}` : null,
     ``,

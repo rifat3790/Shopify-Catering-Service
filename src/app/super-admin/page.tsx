@@ -7,6 +7,7 @@ import LuxuryLoader, { LuxurySpinnerIcon } from '@/components/LuxuryLoader';
 import OrderControlCard from '@/components/OrderControlCard';
 import StorageMetricsCard from '@/components/StorageMetricsCard';
 import TelegramBotPanel from '@/components/TelegramBotPanel';
+import TelegramUsernamesCard from '@/components/TelegramUsernamesCard';
 import LuxuryDatePicker from '@/components/LuxuryDatePicker';
 import LuxurySelect from '@/components/LuxurySelect';
 import ConfirmModal from '@/components/ConfirmModal';
@@ -953,7 +954,10 @@ function SuperAdminDashboardContent() {
           {superTab === 'storage' ? (
             <StorageMetricsCard />
           ) : superTab === 'telegram' ? (
-            <TelegramBotPanel />
+            <div className="space-y-6">
+              <TelegramUsernamesCard users={users} />
+              <TelegramBotPanel />
+            </div>
           ) : superTab === 'permissions' ? (
             <div className="space-y-6">
               <OrderControlCard />
