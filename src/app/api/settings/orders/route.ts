@@ -1,17 +1,17 @@
 import { NextResponse } from 'next/server';
-import { requireAdmin } from '@/lib/serverAuth';
+import { requireAdmin, getRequester } from '@/lib/serverAuth';
 import { connectToDatabase } from '@/lib/mongodb';
 import Setting from '@/lib/models/Setting';
 import { fbGetSetting, fbSetSetting } from '@/lib/firebaseDb';
 import { sendOrderClosedAndTableReport, getBangladeshTimeInfo } from '@/lib/telegramService';
-import { OrderControlData, DEFAULT_ORDER_CONTROL, evaluateOrderAllowed, getHolidayToday } from '@/lib/orderControl';
+import { OrderControlData, DEFAULT_ORDER_CONTROL, evaluateOrderAllowed, evaluateOrderAccess, getHolidayToday, getOrderControl } from '@/lib/orderControl';
 import { markChanged } from '@/lib/liveSyncServer';
 import { createNotification } from '@/lib/notificationService';
 import { runAfterResponse } from '@/lib/runAfterResponse';
 
 const DEFAULT_SETTINGS = DEFAULT_ORDER_CONTROL;
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const db = await connectToDatabase();
     let currentSettings = DEFAULT_SETTINGS;
@@ -33,8 +33,10 @@ export async function GET() {
       }
     }
 
-    const holiday = await getHolidayToday();
+    const [holiday, who] = await Promise.all([getHolidayToday(), getRequester(request).catch(() => null)]);
     const evaluation = evaluateOrderAllowed(currentSettings, holiday);
+    // What the signed-in member may do right now (order directly / send a request / nothing)
+    const access = evaluateOrderAccess(currentSettings, who?.role, holiday);
     const displayTime = evaluation.cutoffTime || currentSettings.dailyCutoffTime || '09:20 AM';
     const dynamicNoticeEn =
       !currentSettings.noticeMessageEn ||
@@ -53,6 +55,8 @@ export async function GET() {
         evaluation,
         isOrderAllowedNow: evaluation.allowed,
         holidayToday: holiday,
+        access: { allowed: access.allowed, canRequest: access.canRequest, override: access.override, role: who?.role || null },
+        serverTime: Date.now(),
       }
     }, {
       headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' }
@@ -77,10 +81,17 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const { ordersEnabled, dailyCutoffTime, cutoffEnabled, noticeMessageBn, noticeMessageEn } = body;
+    const { ordersEnabled, dailyCutoffTime, cutoffEnabled, noticeMessageBn, noticeMessageEn, adminsCanOrderAfterCutoff } = body;
+    const saved = await getOrderControl();
+    // Only the super admin decides whether admins may order after the cutoff
+    if (adminsCanOrderAfterCutoff !== undefined && __auth.role !== 'super_admin' && Boolean(adminsCanOrderAfterCutoff) !== Boolean(saved.adminsCanOrderAfterCutoff)) {
+      return NextResponse.json({ success: false, error: 'Only the super admin can change who may order after the cutoff.' }, { status: 403 });
+    }
 
     const newSettings: OrderControlData = {
       ordersEnabled: ordersEnabled !== undefined ? Boolean(ordersEnabled) : true,
+      adminsCanOrderAfterCutoff:
+        adminsCanOrderAfterCutoff !== undefined ? Boolean(adminsCanOrderAfterCutoff) : Boolean(saved.adminsCanOrderAfterCutoff),
       dailyCutoffTime: dailyCutoffTime || '09:20',
       cutoffEnabled: cutoffEnabled !== undefined ? Boolean(cutoffEnabled) : true,
       noticeMessageBn: noticeMessageBn || DEFAULT_SETTINGS.noticeMessageBn,

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
+import { useAuth } from '@/context/AuthContext';
 import LuxuryTimePicker from '@/components/LuxuryTimePicker';
 import { 
   Clock, 
@@ -14,7 +15,8 @@ import {
   Save,
   Lock,
   Unlock,
-  Bell
+  Bell,
+  ShieldCheck
 } from 'lucide-react';
 import { useLiveRefresh } from '@/lib/liveSync';
 
@@ -28,6 +30,10 @@ export default function OrderControlCard() {
   const [noticeMessageBn, setNoticeMessageBn] = useState('');
   const [isOrderAllowedNow, setIsOrderAllowedNow] = useState(true);
   const [evaluation, setEvaluation] = useState<any>(null);
+  const [adminsAfterCutoff, setAdminsAfterCutoff] = useState(false);
+  const [savingAdmins, setSavingAdmins] = useState(false);
+  const { user: authUser } = useAuth();
+  const isSuperAdmin = authUser?.role === 'super_admin';
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -59,6 +65,7 @@ export default function OrderControlCard() {
           loadedRef.current = next;
           setIsOrderAllowedNow(Boolean(json.data.isOrderAllowedNow));
           setEvaluation(json.data.evaluation);
+          setAdminsAfterCutoff(Boolean(json.data.adminsCanOrderAfterCutoff));
         }
       }
     } catch (err) {
@@ -76,6 +83,40 @@ export default function OrderControlCard() {
 
   // Live: another admin changed the order window
   useLiveRefresh(['settings'], () => fetchSettings(true));
+
+  // Super admin only: saved instantly, using the last SAVED window settings (never unsaved form edits)
+  const toggleAdminsAfterCutoff = async () => {
+    const saved = loadedRef.current;
+    if (!saved || savingAdmins) return;
+    const next = !adminsAfterCutoff;
+    setAdminsAfterCutoff(next);
+    setSavingAdmins(true);
+    try {
+      const res = await fetch('/api/settings/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...saved, adminsCanOrderAfterCutoff: next }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) throw new Error(json.error || 'Failed to save');
+      window.dispatchEvent(new Event('orderControlUpdated'));
+      toast.success(
+        next
+          ? language === 'bn'
+            ? 'অ্যাডমিনরা এখন কাটঅফের পরেও অর্ডার করতে পারবেন।'
+            : 'Admins can now order after the cutoff.'
+          : language === 'bn'
+          ? 'কাটঅফের পরে অ্যাডমিনদের রিকোয়েস্ট পাঠাতে হবে।'
+          : 'After the cutoff, admins now send requests.',
+        language === 'bn' ? 'সেভ হয়েছে' : 'Saved'
+      );
+    } catch (err: any) {
+      setAdminsAfterCutoff(!next);
+      toast.error(err?.message || 'Failed to save', 'Error');
+    } finally {
+      setSavingAdmins(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -233,6 +274,41 @@ export default function OrderControlCard() {
             </div>
           </div>
         </div>
+
+        {/* Super admin: may admins order after the cutoff? */}
+        {isSuperAdmin && (
+          <div className="p-4 rounded-2xl bg-slate-950/60 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <ShieldCheck className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <p className="text-xs font-bold text-slate-200 uppercase tracking-wider">
+                  {language === 'bn' ? 'কাটঅফের পরে অ্যাডমিনদের অর্ডার' : 'Admins ordering after the cutoff'}
+                </p>
+                <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
+                  {adminsAfterCutoff
+                    ? language === 'bn'
+                      ? 'চালু: অ্যাডমিনরা কাটঅফের পরেও আগের মতো সরাসরি অর্ডার করতে পারবেন।'
+                      : 'On: admins order directly after the cutoff, as before.'
+                    : language === 'bn'
+                    ? 'বন্ধ: কাটঅফের পরে শুধু সুপার অ্যাডমিন অর্ডার করতে পারবেন; অ্যাডমিন ও মেম্বাররা রিকোয়েস্ট পাঠাবেন।'
+                    : 'Off: after the cutoff only the super admin orders; admins and members send a request for approval.'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={adminsAfterCutoff}
+              disabled={savingAdmins || loading}
+              onClick={toggleAdminsAfterCutoff}
+              className={`relative shrink-0 w-12 h-7 rounded-full transition-colors duration-300 disabled:opacity-60 ${adminsAfterCutoff ? 'bg-emerald-500' : 'bg-slate-700'}`}
+            >
+              <span
+                className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-white shadow transition-transform duration-300 ${adminsAfterCutoff ? 'translate-x-5' : ''}`}
+              />
+            </button>
+          </div>
+        )}
 
         {/* 3. Notice Message to Users */}
         <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-2">

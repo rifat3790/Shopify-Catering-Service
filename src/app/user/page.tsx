@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Sidebar from '@/components/Sidebar';
+import OrderRequestsPanel from '@/components/OrderRequestsPanel';
 import AuthGuard from '@/components/AuthGuard';
 import LuxuryLoader from '@/components/LuxuryLoader';
 import InvoiceModal from '@/components/InvoiceModal';
@@ -507,6 +508,9 @@ function UserDashboardContent() {
             </div>
 
           </div>
+
+          {/* My order requests made after the cutoff (hidden when there are none) */}
+          <OrderRequestsPanel />
 
           {/* My Orders & Download Receipt Image Section */}
           <div className="rounded-3xl bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-emerald-900/60 shadow-xl overflow-hidden backdrop-blur-xl">

@@ -4,7 +4,7 @@ import Order from './models/Order';
 import User from './models/User';
 import { fbFindOrder, fbFindUser } from './firebaseDb';
 import { getRequester, isAdminRole, isSelf, unauthorized, forbidden, Requester } from './serverAuth';
-import { evaluateOrderAllowed, getOrderControl, getHolidayToday } from './orderControl';
+import { evaluateOrderAccess, getOrderControl, getHolidayToday } from './orderControl';
 
 /**
  * Validates an order creation request.
@@ -18,19 +18,23 @@ export async function authorizeOrderCreate(request: Request, body: any): Promise
   // Holiday: ordering is closed for everyone, admins included
   // (both settings are read in parallel: one round trip instead of two)
   const [holiday, control] = await Promise.all([getHolidayToday(), getOrderControl()]);
-  if (holiday) {
-    const e = evaluateOrderAllowed(control, holiday);
-    return NextResponse.json({ success: false, error: e.messageEn, errorBn: e.messageBn, reason: e.reason }, { status: 403 });
-  }
-  if (isAdminRole(who)) return { who, body };
-
-  const evaluation = evaluateOrderAllowed(control);
-  if (!evaluation.allowed) {
+  // Closed window: only the super admin (and admins, if the super admin allowed it) may order directly;
+  // everyone else sends an order request for the super admin to approve.
+  const access = evaluateOrderAccess(control, who.role, holiday);
+  if (!access.allowed) {
+    const e = access.evaluation;
     return NextResponse.json(
-      { success: false, error: evaluation.messageEn, errorBn: evaluation.messageBn, reason: evaluation.reason },
+      {
+        success: false,
+        error: access.canRequest ? `${e.messageEn} Send an order request to the super admin instead.` : e.messageEn,
+        errorBn: e.messageBn,
+        reason: e.reason,
+        code: access.canRequest ? 'ORDER_REQUEST_REQUIRED' : 'ORDERS_CLOSED',
+      },
       { status: 403 }
     );
   }
+  if (isAdminRole(who)) return { who, body };
 
   // Regular members always order on their own account
   return {

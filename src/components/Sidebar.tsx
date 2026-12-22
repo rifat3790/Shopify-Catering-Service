@@ -34,10 +34,13 @@ import {
   Receipt,
   Lock,
   Palette,
-  CalendarClock
+  CalendarClock,
+  Loader2,
+  Send
 } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
 import { useLiveRefresh } from '@/lib/liveSync';
+import { useOrderAccess } from '@/lib/useOrderAccess';
 import NotificationBell from './NotificationBell';
 
 interface SidebarProps {
@@ -56,13 +59,6 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
   const [routePerms, setRoutePerms] = useState<RoutePermissions>(() => {
     return getClientCache<RoutePermissions>('route_perms') || DEFAULT_ROUTE_PERMISSIONS;
   });
-  const [orderControl, setOrderControl] = useState<{
-    ordersEnabled: boolean;
-    dailyCutoffTime: string;
-    cutoffEnabled: boolean;
-    isOrderAllowedNow: boolean;
-    evaluation?: any;
-  } | null>(null);
 
   const fetchRoutePerms = () =>
     fetch(`/api/admin/permissions?t=${Date.now()}`, { cache: 'no-store' })
@@ -75,28 +71,12 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
       })
       .catch(() => {});
 
-  const fetchOrderControl = () =>
-    fetch(`/api/settings/orders?t=${Date.now()}`, { cache: 'no-store' })
-      .then(r => r.json())
-      .then(res => {
-        if (res.success && res.data) {
-          setOrderControl(res.data);
-        }
-      })
-      .catch(() => {});
 
   // Live: menu visibility and order open/closed state follow admin changes without refresh
   useLiveRefresh(['permissions'], fetchRoutePerms);
-  useLiveRefresh(['settings'], fetchOrderControl);
 
   useEffect(() => {
     fetchRoutePerms();
-    fetchOrderControl();
-    const onControlUpdate = () => fetchOrderControl();
-    window.addEventListener('orderControlUpdated', onControlUpdate);
-    return () => {
-      window.removeEventListener('orderControlUpdated', onControlUpdate);
-    };
   }, []);
 
   const isSuper = user?.role === 'super_admin';
@@ -198,13 +178,17 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
     },
   ].filter(p => p.show);
 
-  const isHolidayToday = orderControl?.evaluation?.reason === 'holiday';
-  const isOrderAllowedForMe = !isHolidayToday && (isSuper || isAdmin || (orderControl ? orderControl.isOrderAllowedNow : true));
+  // Decided from cached settings + live clock: never shows "open" for a moment after a refresh
+  const orderAccess = useOrderAccess();
+  const isOrderAllowedForMe = orderAccess.ready && orderAccess.allowed;
+  const canRequestOrder = orderAccess.ready && orderAccess.canRequest;
 
   const handleOrderClick = () => {
-    if (!isOrderAllowedForMe && orderControl && !orderControl.isOrderAllowedNow) {
+    if (!orderAccess.ready) return;
+    if (!orderAccess.allowed && !orderAccess.canRequest) {
       toast.warning(
-        orderControl.evaluation?.messageBn || (language === 'bn' ? 'আজকের খাবার অর্ডারের নির্ধারিত সময় শেষ হয়ে গেছে।' : 'Daily order cutoff has passed.'),
+        (language === 'bn' ? orderAccess.evaluation?.messageBn : orderAccess.evaluation?.messageEn) ||
+          (language === 'bn' ? 'আজ অর্ডার বন্ধ।' : 'Ordering is closed today.'),
         language === 'bn' ? 'অর্ডার গ্রহণ বন্ধ' : 'Orders Closed'
       );
       return;
@@ -334,13 +318,29 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
         {user && (
           <button
             onClick={handleOrderClick}
-            className={`w-full mt-3 py-2.5 px-4 rounded-xl font-bold text-xs shadow-lg transition-all flex items-center justify-center gap-2 ${
-              isOrderAllowedForMe
+            disabled={!orderAccess.ready}
+            aria-busy={!orderAccess.ready}
+            className={`w-full mt-3 py-2.5 px-4 rounded-xl font-bold text-xs shadow-lg transition-all duration-300 flex items-center justify-center gap-2 ${
+              !orderAccess.ready
+                ? 'bg-slate-900 border border-slate-700 text-slate-400 cursor-wait'
+                : isOrderAllowedForMe
                 ? 'bg-gradient-to-r from-emerald-500 via-emerald-400 to-amber-500 hover:from-emerald-400 hover:to-amber-400 text-slate-950 font-bold shadow-emerald-950/40 hover:scale-[1.02] active:scale-[0.98]'
+                : canRequestOrder
+                ? 'bg-amber-500/10 border border-amber-500/50 text-amber-300 hover:bg-amber-500/20 hover:border-amber-400'
                 : 'bg-slate-900 border border-rose-500/40 text-rose-300 hover:bg-slate-850 hover:border-rose-400'
             }`}
           >
-            {isOrderAllowedForMe ? (
+            {!orderAccess.ready ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>{language === 'bn' ? 'যাচাই করা হচ্ছে…' : 'Checking…'}</span>
+              </>
+            ) : canRequestOrder ? (
+              <>
+                <Send className="w-4 h-4 text-amber-400" />
+                <span>{language === 'bn' ? 'অর্ডার রিকোয়েস্ট পাঠান' : 'Request an Order'}</span>
+              </>
+            ) : isOrderAllowedForMe ? (
               <>
                 <PlusCircle className="w-4 h-4 text-slate-950" />
                 <span className="text-slate-950 font-bold">{language === 'bn' ? 'নতুন খাবার অর্ডার' : 'New Quick Order'}</span>
@@ -348,7 +348,7 @@ export default function Sidebar({ onOpenNewOrder }: SidebarProps) {
             ) : (
               <>
                 <Lock className="w-4 h-4 text-rose-400" />
-                <span>{language === 'bn' ? 'অর্ডার সময় শেষ (বন্ধ)' : 'Orders Closed'}</span>
+                <span>{orderAccess.holiday ? (language === 'bn' ? 'আজ ছুটি — অর্ডার বন্ধ' : 'Holiday — Orders Closed') : language === 'bn' ? 'অর্ডার সময় শেষ (বন্ধ)' : 'Orders Closed'}</span>
               </>
             )}
           </button>

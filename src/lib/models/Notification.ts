@@ -7,7 +7,8 @@ export type NotificationType =
   | 'duty'
   | 'menu'
   | 'orders_open'
-  | 'orders_closed';
+  | 'orders_closed'
+  | 'order_request';
 
 export interface INotification extends Document {
   type: NotificationType;

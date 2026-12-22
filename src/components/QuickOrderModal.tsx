@@ -20,9 +20,11 @@ import {
   Trash2,
   Lock,
   AlertCircle,
-  Utensils
+  Utensils,
+  Send
 } from 'lucide-react';
 import { useLiveRefresh } from '@/lib/liveSync';
+import { useOrderAccess } from '@/lib/useOrderAccess';
 
 interface QuickOrderModalProps {
   isOpen: boolean;
@@ -115,17 +117,18 @@ export default function QuickOrderModal({
   const [notes, setNotes] = useState('');
   const [orderStatusOverride, setOrderStatusOverride] = useState<'Auto' | OrderData['status']>('Auto');
   const [submitting, setSubmitting] = useState(false);
-  const [orderControl, setOrderControl] = useState<{
-    ordersEnabled: boolean;
-    dailyCutoffTime: string;
-    cutoffEnabled: boolean;
-    isOrderAllowedNow: boolean;
-    evaluation?: any;
-  } | null>(null);
+  const [requestNote, setRequestNote] = useState('');
+  // Who may order right now (cached settings + live clock, so it never flashes "open" after a refresh)
+  const orderAccess = useOrderAccess();
 
   const isSuperOrAdmin = user?.role === 'super_admin' || user?.role === 'admin';
-  const isHolidayToday = orderControl?.evaluation?.reason === 'holiday';
-  const isOrderAllowedForMe = Boolean(editingOrder) || (!isHolidayToday && (isSuperOrAdmin || (orderControl ? orderControl.isOrderAllowedNow : true)));
+  const isHolidayToday = orderAccess.holiday;
+  // Closed window: members (and admins, unless the super admin allowed them) send a request instead
+  const requestMode = !editingOrder && orderAccess.ready && !orderAccess.allowed && orderAccess.canRequest;
+  const isOrderAllowedForMe = Boolean(editingOrder) || (orderAccess.ready && orderAccess.allowed);
+  const closedMessage =
+    (language === 'bn' ? orderAccess.evaluation?.messageBn : orderAccess.evaluation?.messageEn) ||
+    (language === 'bn' ? 'আজকের খাবার অর্ডারের নির্ধারিত সময় শেষ হয়ে গেছে।' : 'Daily order cutoff has passed.');
 
   useEffect(() => {
     const user = userRef.current;
@@ -290,15 +293,6 @@ export default function QuickOrderModal({
         })
         .catch(() => { });
 
-      // Fetch order control status & cutoff timing
-      fetch(`/api/settings/orders?t=${Date.now()}`, { cache: 'no-store' })
-        .then(r => r.json())
-        .then(res => {
-          if (res.success && res.data) {
-            setOrderControl(res.data);
-          }
-        })
-        .catch(() => { });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, prefillCustomer, editingOrder?._id]);
@@ -313,10 +307,6 @@ export default function QuickOrderModal({
     }
   }, { enabled: isOpen });
 
-  useLiveRefresh(['settings'], async () => {
-    const res = await fetch(`/api/settings/orders?t=${Date.now()}`, { cache: 'no-store' }).then(r => r.json()).catch(() => null);
-    if (res?.success && res.data) setOrderControl(res.data);
-  }, { enabled: isOpen });
 
   useLiveRefresh(['users'], async () => {
     const res = await fetch(`/api/users?t=${Date.now()}`, { cache: 'no-store' }).then(r => r.json()).catch(() => null);
@@ -434,11 +424,9 @@ export default function QuickOrderModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!isOrderAllowedForMe) {
-      toast.warning(
-        orderControl?.evaluation?.messageBn || (language === 'bn' ? 'আজকের খাবার অর্ডারের নির্ধারিত সময় শেষ হয়ে গেছে।' : 'Daily order cutoff has passed.'),
-        language === 'bn' ? 'অর্ডার গ্রহণ বন্ধ' : 'Orders Closed'
-      );
+    if (!orderAccess.ready && !editingOrder) return; // still checking the order window
+    if (!isOrderAllowedForMe && !requestMode) {
+      toast.warning(closedMessage, language === 'bn' ? 'অর্ডার গ্রহণ বন্ধ' : 'Orders Closed');
       return;
     }
 
@@ -557,6 +545,32 @@ export default function QuickOrderModal({
         payload.orderNumber = editingOrder.orderNumber;
       }
 
+      if (requestMode) {
+        // After the cutoff: the order goes to the super admin, who approves it
+        const res = await fetch('/api/order-requests', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ order: payload, note: requestNote }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.success) throw new Error(json.error || 'Could not send the request');
+        toast.success(
+          language === 'bn'
+            ? `আপনার অর্ডার রিকোয়েস্ট সুপার অ্যাডমিনের কাছে পাঠানো হয়েছে (৳${effectiveBill.toFixed(2)})। অনুমোদন হলে নোটিফিকেশন পাবেন।`
+            : `Your order request was sent to the super admin (৳${effectiveBill.toFixed(2)}). You'll be notified once it's approved.`,
+          language === 'bn' ? 'রিকোয়েস্ট পাঠানো হয়েছে' : 'Request sent 🕒'
+        );
+        window.dispatchEvent(new Event('orderRequestsUpdated'));
+        setItemQuantities({});
+        setCustomItems([]);
+        setNewCustomName('');
+        setNewCustomPrice(0);
+        setPaidAmount(0);
+        setRequestNote('');
+        onClose();
+        return;
+      }
+
       await onSubmit(payload);
 
       const changeMsg = willDepositChange
@@ -634,25 +648,48 @@ export default function QuickOrderModal({
         <form onSubmit={handleSubmit} className="p-5 sm:p-6 overflow-y-auto space-y-5">
 
           {/* Order Cutoff Status Banner */}
-          {!isOrderAllowedForMe && orderControl && (
+          {requestMode ? (
+            <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-500/50 text-amber-900 dark:text-amber-100 text-xs space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <Send className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">{language === 'bn' ? 'কাটঅফ শেষ — সুপার অ্যাডমিনের কাছে রিকোয়েস্ট পাঠান' : 'Cutoff passed — send a request to the super admin'}</p>
+                  <p className="text-[11px] text-amber-800/90 dark:text-amber-200/80">
+                    {language === 'bn'
+                      ? 'অর্ডারটি সুপার অ্যাডমিন অনুমোদন করলে তৈরি হবে (ওয়ালেট তখনই কাটবে)। অনুমোদন বা বাতিল হলে আপনাকে জানানো হবে।'
+                      : 'The order is created when the super admin approves it (wallet is charged then). You will be notified either way.'}
+                  </p>
+                </div>
+              </div>
+              <input
+                value={requestNote}
+                onChange={(e) => setRequestNote(e.target.value)}
+                maxLength={200}
+                placeholder={language === 'bn' ? 'সুপার অ্যাডমিনের জন্য নোট (ঐচ্ছিক)…' : 'Note for the super admin (optional)…'}
+                className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-amber-300/70 dark:border-amber-500/30 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+              />
+            </div>
+          ) : orderAccess.ready && !isOrderAllowedForMe ? (
             <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-500/50 text-rose-800 dark:text-rose-200 text-xs flex items-center gap-2.5">
               <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0" />
               <div>
-                <p className="font-bold">{language === 'bn' ? 'অর্ডার গ্রহণ বন্ধ রয়েছে' : 'Orders Closed'}</p>
-                <p className="text-[11px] text-rose-700 dark:text-rose-300/80">
-                  {orderControl.evaluation?.messageBn || (language === 'bn' ? 'আজকের খাবার অর্ডারের নির্ধারিত সময় শেষ হয়ে গেছে।' : 'Daily order cutoff has passed.')}
-                </p>
+                <p className="font-bold">{language === 'bn' ? 'অর্ডার গ্রহণ বন্ধ রয়েছে' : 'Orders Closed'}</p>
+                <p className="text-[11px] text-rose-700 dark:text-rose-300/80">{closedMessage}</p>
               </div>
             </div>
-          )}
+          ) : null}
 
-          {isSuperOrAdmin && orderControl && !orderControl.isOrderAllowedNow && (
+          {!editingOrder && orderAccess.ready && orderAccess.override && (
             <div className="p-3 rounded-2xl bg-amber-950/70 border border-amber-500/50 text-amber-200 text-xs flex items-center gap-2.5 shadow-sm">
               <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
               <span className="font-semibold text-amber-200">
-                {language === 'bn'
-                  ? '⚡ অ্যাডমিন ওভাররাইড: সাধারণ মেম্বারদের অর্ডার বন্ধ থাকলেও আপনি অ্যাডমিন হিসেবে যেকোনো সময় খাবার অর্ডার করতে পারবেন।'
-                  : '⚡ Admin Override: You can place orders as an administrator even when orders are closed.'}
+                {user?.role === 'super_admin'
+                  ? language === 'bn'
+                    ? '⚡ সুপার অ্যাডমিন: কাটঅফের পরেও আপনি সরাসরি অর্ডার করতে পারবেন।'
+                    : '⚡ Super admin: you can order directly after the cutoff.'
+                  : language === 'bn'
+                  ? '⚡ সুপার অ্যাডমিন অ্যাডমিনদের জন্য কাটঅফের পরে অর্ডার চালু রেখেছেন।'
+                  : '⚡ The super admin allowed admins to order after the cutoff.'}
               </span>
             </div>
           )}
@@ -1159,21 +1196,36 @@ export default function QuickOrderModal({
             </button>
             <button
               type="submit"
-              disabled={submitting || !isOrderAllowedForMe}
-              className={`px-6 py-2.5 rounded-xl font-bold text-xs shadow-lg transition-all flex items-center gap-2 ${isOrderAllowedForMe
-                ? 'bg-gradient-to-r from-emerald-600 via-emerald-500 to-amber-600 hover:from-emerald-500 hover:to-amber-500 text-white shadow-emerald-950/20 hover:scale-[1.02] active:scale-[0.98]'
-                : 'bg-slate-100 dark:bg-slate-800 border border-rose-300 dark:border-rose-500/50 text-rose-700 dark:text-rose-300 opacity-60 cursor-not-allowed'
-                }`}
+              disabled={submitting || (!editingOrder && !orderAccess.ready) || (!isOrderAllowedForMe && !requestMode)}
+              className={`px-6 py-2.5 rounded-xl font-bold text-xs shadow-lg transition-all duration-300 flex items-center gap-2 ${
+                !editingOrder && !orderAccess.ready
+                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-500 cursor-wait'
+                  : requestMode
+                  ? 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 hover:scale-[1.02] active:scale-[0.98]'
+                  : isOrderAllowedForMe
+                  ? 'bg-gradient-to-r from-emerald-600 via-emerald-500 to-amber-600 hover:from-emerald-500 hover:to-amber-500 text-white shadow-emerald-950/20 hover:scale-[1.02] active:scale-[0.98]'
+                  : 'bg-slate-100 dark:bg-slate-800 border border-rose-300 dark:border-rose-500/50 text-rose-700 dark:text-rose-300 opacity-60 cursor-not-allowed'
+              }`}
             >
               {submitting ? (
                 <>
                   <LuxurySpinnerIcon size="xs" />
-                  <span>Saving...</span>
+                  <span>{requestMode ? (language === 'bn' ? 'পাঠানো হচ্ছে…' : 'Sending…') : 'Saving...'}</span>
+                </>
+              ) : !editingOrder && !orderAccess.ready ? (
+                <>
+                  <LuxurySpinnerIcon size="xs" />
+                  <span>{language === 'bn' ? 'যাচাই করা হচ্ছে…' : 'Checking…'}</span>
+                </>
+              ) : requestMode ? (
+                <>
+                  <Send className="w-4 h-4" />
+                  <span>{language === 'bn' ? 'অর্ডার রিকোয়েস্ট পাঠান' : 'Send Order Request'}</span>
                 </>
               ) : !isOrderAllowedForMe ? (
                 <>
                   <Lock className="w-4 h-4 text-rose-400" />
-                  <span>{language === 'bn' ? 'অর্ডার গ্রহণ বন্ধ (সময় শেষ)' : 'Orders Closed'}</span>
+                  <span>{isHolidayToday ? (language === 'bn' ? 'আজ ছুটি — অর্ডার বন্ধ' : 'Holiday — Orders Closed') : language === 'bn' ? 'অর্ডার গ্রহণ বন্ধ (সময় শেষ)' : 'Orders Closed'}</span>
                 </>
               ) : (
                 <>

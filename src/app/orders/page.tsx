@@ -10,6 +10,7 @@ import DateFilterPills from '@/components/DateFilterPills';
 import ConfirmModal from '@/components/ConfirmModal';
 import LoadErrorBanner from '@/components/LoadErrorBanner';
 import ActiveMembersStrip from '@/components/ActiveMembersStrip';
+import OrderRequestsPanel from '@/components/OrderRequestsPanel';
 import { OrderCustomerCell } from '@/components/OrderCustomerCell';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -291,6 +292,9 @@ function OrdersPageContent() {
             )}
           </div>
         </div>
+
+        {/* Order requests made after the cutoff (super admin approves) */}
+        <OrderRequestsPanel onApproved={() => fetchOrders(true)} />
 
         {/* Who is online right now */}
         <ActiveMembersStrip orderedEmails={orderedTodayEmails} />
