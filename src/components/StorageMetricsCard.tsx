@@ -101,6 +101,7 @@ export default function StorageMetricsCard() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isSyncingFirebase, setIsSyncingFirebase] = useState(false);
   const [syncSummary, setSyncSummary] = useState<string | null>(null);
+  const [firestoreSetupNeeded, setFirestoreSetupNeeded] = useState(false);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string>('');
   const [autoRefresh, setAutoRefresh] = useState(true);
 
@@ -115,11 +116,21 @@ export default function StorageMetricsCard() {
           ? `Firebase Firestore সিঙ্ক সম্পন্ন: ${json.ordersSynced || 0} অর্ডার, ${json.usersSynced || 0} মেম্বার, ${json.dutiesSynced || 0} রোস্টার`
           : `Synced to Firebase Firestore: ${json.ordersSynced || 0} orders, ${json.usersSynced || 0} members, ${json.dutiesSynced || 0} duties`;
         setSyncSummary(msg);
+        setFirestoreSetupNeeded(false);
         toast.success(msg, 'Firebase Mirror Synced');
+      } else if (json?.code === 'FIRESTORE_NOT_ENABLED') {
+        setFirestoreSetupNeeded(true);
+        setSyncSummary(null);
+        toast.warning(
+          language === 'bn'
+            ? 'Firebase প্রজেক্টে Cloud Firestore এখনো চালু করা হয়নি। নিচের ধাপগুলো অনুসরণ করুন। (MongoDB আর ব্যাকআপ ঠিকমতো চলছে)'
+            : 'Cloud Firestore is not enabled in the Firebase project yet. Follow the steps below. (MongoDB and backups are working normally.)',
+          language === 'bn' ? 'Firestore চালু করতে হবে' : 'Firestore setup needed'
+        );
       } else {
-        const errMsg = json?.health?.error || json?.error || 'Cloud Firestore API is not enabled in Firebase Console yet.';
+        const errMsg = json?.error || (language === 'bn' ? 'এখন Firestore-এ পৌঁছানো যাচ্ছে না।' : 'Firestore is not reachable right now.');
         setSyncSummary(errMsg);
-        toast.warning(errMsg, 'Firestore Setup Needed');
+        toast.warning(errMsg, language === 'bn' ? 'সিঙ্ক হয়নি' : 'Sync not completed');
       }
       await fetchMetrics();
     } catch (e: any) {
@@ -410,6 +421,39 @@ export default function StorageMetricsCard() {
                   : 'Standby (Ready on First Sync)'}
               </span>
             </div>
+            {(firestoreSetupNeeded || data?.failover?.firebaseDb?.state === 'disabled') && (
+              <div className="rounded-xl p-3 bg-amber-500/10 border border-amber-500/30 text-[11px] leading-relaxed text-amber-900 dark:text-amber-100 space-y-1.5">
+                <p className="font-bold">
+                  {language === 'bn' ? 'Firestore চালু করার ধাপ (একবারই করতে হবে):' : 'Turn on Firestore (one time):'}
+                </p>
+                <ol className="list-decimal pl-4 space-y-0.5">
+                  <li>
+                    {language === 'bn' ? 'নিচের বাটনে Firebase Console খুলুন →' : 'Open the Firebase Console below →'}{' '}
+                    <b>Firestore Database</b> → <b>Create database</b>
+                  </li>
+                  <li>
+                    {language === 'bn' ? 'লোকেশন' : 'Location'} <b>asia-south1 (Mumbai)</b>
+                    {language === 'bn' ? ', Production mode বেছে নিন → Create' : ', choose Production mode → Create'}
+                  </li>
+                  <li>
+                    {language === 'bn' ? '২-৩ মিনিট অপেক্ষা করে আবার "Sync" চাপুন' : 'Wait 2–3 minutes, then press "Sync" again'}
+                  </li>
+                </ol>
+                <p className="text-amber-800/80 dark:text-amber-200/70">
+                  {language === 'bn'
+                    ? 'এটা শুধু অতিরিক্ত মিরর। মূল ডাটাবেস MongoDB, আর প্রতিদিনের ব্যাকআপ আলাদাভাবে চলছে।'
+                    : 'This is only an extra mirror. MongoDB is the main database and daily backups run separately.'}
+                </p>
+                <a
+                  href="https://console.firebase.google.com/project/shopify-catering-service/firestore"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 mt-1 px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold"
+                >
+                  {language === 'bn' ? 'Firebase Console খুলুন ↗' : 'Open Firebase Console ↗'}
+                </a>
+              </div>
+            )}
             <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 dark:border-slate-800/80">
               <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[240px]">
                 {syncSummary || data?.failover?.backupStatus?.statusMessage || 'Auto-failover armed'}
@@ -421,7 +465,11 @@ export default function StorageMetricsCard() {
                 className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] flex items-center gap-1.5 transition-all disabled:opacity-60"
               >
                 <RefreshCw className={`w-3 h-3 ${isSyncingFirebase ? 'animate-spin' : ''}`} />
-                <span>{isSyncingFirebase ? 'Syncing...' : 'Sync MongoDB -> Firebase'}</span>
+                <span>
+                  {isSyncingFirebase
+                    ? (language === 'bn' ? 'সিঙ্ক হচ্ছে…' : 'Syncing…')
+                    : (language === 'bn' ? 'MongoDB → Firebase সিঙ্ক' : 'Sync MongoDB → Firebase')}
+                </span>
               </button>
             </div>
           </div>
