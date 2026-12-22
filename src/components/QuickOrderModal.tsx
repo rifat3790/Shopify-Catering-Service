@@ -21,7 +21,8 @@ import {
   Lock,
   AlertCircle,
   Utensils,
-  Send
+  Send,
+  RotateCcw,
 } from 'lucide-react';
 import { useLiveRefresh } from '@/lib/liveSync';
 import { useOrderAccess } from '@/lib/useOrderAccess';
@@ -118,6 +119,37 @@ export default function QuickOrderModal({
   const [orderStatusOverride, setOrderStatusOverride] = useState<'Auto' | OrderData['status']>('Auto');
   const [submitting, setSubmitting] = useState(false);
   const [requestNote, setRequestNote] = useState('');
+  // The member's last order, for the one-click "Repeat last order" chip
+  const [lastOrder, setLastOrder] = useState<{ date: string; total: number; items: { name: string; quantity: number }[] } | null>(
+    () => getClientCache<any>('my_insights_v1')?.lastOrder || null
+  );
+  const ownOrderForm = !editingOrder && !prefillCustomer;
+  useEffect(() => {
+    if (!isOpen || !ownOrderForm) return;
+    let cancelled = false;
+    fetch(`/api/me/insights?t=${Date.now()}`, { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((j) => {
+        if (cancelled || !j?.success) return;
+        setLastOrder(j.data?.lastOrder || null);
+        setClientCache('my_insights_v1', j.data);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, ownOrderForm]);
+  const lastOrderQuantities = React.useMemo(() => {
+    const q: Record<string, number> = {};
+    (lastOrder?.items || []).forEach((it) => {
+      q[itemKey(it.name)] = (q[itemKey(it.name)] || 0) + (Number(it.quantity) || 1);
+    });
+    return q;
+  }, [lastOrder]);
+  const lastOrderApplied =
+    Object.keys(lastOrderQuantities).length > 0 &&
+    Object.keys(lastOrderQuantities).length === Object.values(itemQuantities).filter((v) => v > 0).length &&
+    Object.entries(lastOrderQuantities).every(([k, v]) => itemQuantities[k] === v);
   // Who may order right now (cached settings + live clock, so it never flashes "open" after a refresh)
   const orderAccess = useOrderAccess();
 
@@ -807,6 +839,40 @@ export default function QuickOrderModal({
 
           {/* Quick Menu Items Selector */}
           <div>
+            {ownOrderForm && lastOrder && lastOrder.items.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setItemQuantities({ ...lastOrderQuantities });
+                  setCustomItems([]);
+                  setShowAddCustom(false);
+                }}
+                className={`w-full mb-3 flex items-center gap-3 p-3 rounded-2xl border text-left transition-all active:scale-[0.99] ${
+                  lastOrderApplied
+                    ? 'bg-emerald-500/10 border-emerald-500/40'
+                    : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 hover:border-emerald-500/40'
+                }`}
+              >
+                <span className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center shrink-0">
+                  {lastOrderApplied ? (
+                    <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <RotateCcw className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  )}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xs font-bold text-slate-900 dark:text-white">
+                    {lastOrderApplied
+                      ? (language === 'bn' ? 'আগের অর্ডার বসানো হয়েছে' : 'Last order added')
+                      : (language === 'bn' ? 'আগের অর্ডার আবার দিন' : 'Repeat last order')}
+                  </span>
+                  <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {lastOrder.items.map((it) => `${it.quantity}× ${it.name}`).join(' + ')}
+                  </span>
+                </span>
+                <span className="text-xs font-mono font-bold text-amber-600 dark:text-amber-400 shrink-0">৳{lastOrder.total}</span>
+              </button>
+            )}
             <div className="flex items-center justify-between mb-2">
               <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
                 {language === 'bn' ? 'খাবারের আইটেম নির্বাচন (Menu Items)' : 'Select Food Items'}

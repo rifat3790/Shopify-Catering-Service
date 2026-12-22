@@ -310,3 +310,23 @@ html:not(.dark) .os-avatar .os-badge { border-color: #ffffff; }
   background-image: linear-gradient(100deg, var(--tl-primary-ink, #047857) 0%, var(--tl-accent-ink, #b45309) 100%);
 }
 .light-theme .brand-subtitle { color: var(--tl-primary-ink, #047857) !important; opacity: 0.8; }
+
+
+/* ===== Skeleton loading placeholders ===== */
+.sc-skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: rgba(var(--theme-primary-rgb, 16, 185, 129), 0.07);
+}
+.light-theme .sc-skeleton { background-color: rgba(15, 23, 42, 0.06); }
+.sc-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.06), transparent);
+  animation: sc-shimmer 1.4s ease-in-out infinite;
+}
+.light-theme .sc-skeleton::after { background-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.7), transparent); }
+@keyframes sc-shimmer { 100% { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .sc-skeleton::after { animation: none; } }

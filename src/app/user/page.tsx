@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Sidebar from '@/components/Sidebar';
 import OrderRequestsPanel from '@/components/OrderRequestsPanel';
+import PersonalInsightsCard from '@/components/PersonalInsightsCard';
+import { Skeleton } from '@/components/Skeleton';
 import AuthGuard from '@/components/AuthGuard';
 import LuxuryLoader from '@/components/LuxuryLoader';
 import InvoiceModal from '@/components/InvoiceModal';
@@ -51,6 +53,7 @@ function UserDashboardContent() {
   });
   const [selectedInvoice, setSelectedInvoice] = useState<OrderData | null>(null);
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
+  const [reorderQuantities, setReorderQuantities] = useState<Record<string, number> | undefined>(undefined);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [dateFilter, setDateFilter] = useState<DateFilterType>('today');
   const [loading, setLoading] = useState<boolean>(() => {
@@ -509,6 +512,16 @@ function UserDashboardContent() {
 
           </div>
 
+          {/* Personal insights: this month, last month, favourites, one-click reorder (own account only) */}
+          {!inspectedMember && (
+            <PersonalInsightsCard
+              onReorder={(q) => {
+                setReorderQuantities(q);
+                setIsOrderModalOpen(true);
+              }}
+            />
+          )}
+
           {/* My order requests made after the cutoff (hidden when there are none) */}
           <OrderRequestsPanel />
 
@@ -569,7 +582,12 @@ function UserDashboardContent() {
                 <LoadErrorBanner compact message={loadError} onRetry={() => loadUserData(false)} retrying={loading} />
               )}
               {loading ? (
-                <LuxuryLoader message="Loading your personal orders..." subMessage="Fetching dynamic ledger" />
+                <div className="p-4 sm:p-6 space-y-3" role="status" aria-live="polite">
+                  <span className="sr-only">{language === 'bn' ? 'লোড হচ্ছে…' : 'Loading…'}</span>
+                  {[0, 1, 2, 3, 4].map((i) => (
+                    <Skeleton key={i} className="h-14 w-full rounded-2xl" />
+                  ))}
+                </div>
               ) : loadError && orders.length === 0 ? (
                 <LoadErrorBanner message={loadError} onRetry={() => loadUserData(false)} retrying={loading} />
               ) : myOrders.length === 0 ? (
@@ -661,7 +679,11 @@ function UserDashboardContent() {
       {/* Quick Order Modal */}
       <QuickOrderModal
         isOpen={isOrderModalOpen}
-        onClose={() => setIsOrderModalOpen(false)}
+        initialQuantities={reorderQuantities}
+        onClose={() => {
+          setIsOrderModalOpen(false);
+          setReorderQuantities(undefined);
+        }}
         onSubmit={async (data) => {
           const res = await fetch('/api/orders', {
             method: 'POST',

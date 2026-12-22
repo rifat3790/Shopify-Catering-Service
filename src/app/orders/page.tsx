@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import Sidebar from '@/components/Sidebar';
 import AuthGuard from '@/components/AuthGuard';
 import LuxuryLoader from '@/components/LuxuryLoader';
+import { Skeleton } from '@/components/Skeleton';
 import QuickOrderModal from '@/components/QuickOrderModal';
 import InvoiceModal from '@/components/InvoiceModal';
 import DateFilterPills from '@/components/DateFilterPills';
@@ -480,8 +481,11 @@ function OrdersPageContent() {
           <LoadErrorBanner compact message={loadError} onRetry={() => fetchOrders(false)} retrying={loading} />
         )}
         {loading ? (
-          <div className="py-20 flex justify-center">
-            <LuxuryLoader size="md" message="Loading master order ledger..." />
+          <div className="p-4 sm:p-6 space-y-3" role="status" aria-live="polite">
+            <span className="sr-only">{language === 'bn' ? 'লোড হচ্ছে…' : 'Loading…'}</span>
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <Skeleton key={i} className="h-14 w-full rounded-2xl" />
+            ))}
           </div>
         ) : loadError && orders.length === 0 ? (
           <LoadErrorBanner message={loadError} onRetry={() => fetchOrders(false)} retrying={loading} />
