@@ -110,22 +110,127 @@ export const THEME_PRESETS: ThemePreset[] = [
     id: 'pearl',
     name: 'Pearl & Royal Emerald (Light)',
     nameBn: 'রাজকীয় মুক্তা ও পান্না (লাইট)',
-    description: 'Crisp luminous pearl white background with deep executive emerald & imperial gold accents',
-    descriptionBn: 'উজ্জ্বল পার্ল হোয়াইট ব্যাকগ্রাউন্ড, ডিপ এক্সিকিউটিভ পান্না ও সোনালী ফন্ট কম্বিনেশন',
+    description: 'Soft sage-tinted pearl canvas with crisp white cards, rich emerald and warm antique gold',
+    descriptionBn: 'হালকা সেজ-টিন্টেড পার্ল ক্যানভাস, সাদা কার্ড, গাঢ় পান্না ও উষ্ণ অ্যান্টিক গোল্ড',
     tag: 'Luxury Executive Light',
     primary: '#059669',        // emerald-600
-    primaryLight: '#047857',   // emerald-700
-    primaryDark: '#065f46',    // emerald-800
+    primaryLight: '#10b981',
+    primaryDark: '#047857',
     primaryRgb: '5, 150, 105',
-    accent: '#d97706',         // amber-600
-    accentLight: '#b45309',    // amber-700
-    accentDark: '#92400e',     // amber-800
-    accentRgb: '217, 119, 6',
-    bgBase: '#f8fafc',         // soft pearl slate-50
-    bgCard: '#ffffff',         // crisp pure white
+    accent: '#c2860a',         // antique gold
+    accentLight: '#d99e1f',
+    accentDark: '#9a6a06',
+    accentRgb: '194, 134, 10',
+    bgBase: '#f3f6f2',         // pearl with a whisper of sage
+    bgCard: '#ffffff',
     fontHeading: "'Playfair Display', Georgia, serif",
     fontBody: "'Inter', system-ui, sans-serif",
     previewGradient: 'from-emerald-600 to-amber-600',
+  },
+  {
+    id: 'ivory',
+    name: 'Ivory & Sapphire (Light)',
+    nameBn: 'আইভরি ও নীলকান্তমণি (লাইট)',
+    description: 'Airy cool-ivory canvas with confident sapphire blue and a vivid coral highlight',
+    descriptionBn: 'হালকা আইভরি ক্যানভাস, আত্মবিশ্বাসী স্যাফায়ার নীল ও উজ্জ্বল কোরাল হাইলাইট',
+    tag: 'Modern Corporate Light',
+    primary: '#2563eb',        // blue-600
+    primaryLight: '#3b82f6',
+    primaryDark: '#1d4ed8',
+    primaryRgb: '37, 99, 235',
+    accent: '#f05a3c',         // coral
+    accentLight: '#f87a5f',
+    accentDark: '#c8412a',
+    accentRgb: '240, 90, 60',
+    bgBase: '#f4f6fb',         // cool ivory
+    bgCard: '#ffffff',
+    fontHeading: "'Plus Jakarta Sans', 'Inter', system-ui, sans-serif",
+    fontBody: "'Inter', system-ui, sans-serif",
+    previewGradient: 'from-blue-600 to-orange-500',
+  },
+  {
+    id: 'midnight',
+    name: 'Midnight Indigo & Champagne',
+    nameBn: 'মিডনাইট ইন্ডিগো ও শ্যাম্পেইন',
+    description: 'Deep midnight indigo with soft glowing champagne gold — calm, rich and elegant',
+    descriptionBn: 'গভীর মিডনাইট ইন্ডিগো ও নরম শ্যাম্পেইন গোল্ড — শান্ত, অভিজাত ও মার্জিত',
+    tag: 'Evening Gala',
+    primary: '#818cf8',        // indigo-400
+    primaryLight: '#a5b4fc',
+    primaryDark: '#6366f1',
+    primaryRgb: '129, 140, 248',
+    accent: '#e9c46a',         // champagne gold
+    accentLight: '#f2d78f',
+    accentDark: '#c9a24a',
+    accentRgb: '233, 196, 106',
+    bgBase: '#07081a',         // midnight
+    bgCard: '#0f1230',         // deep indigo
+    fontHeading: "'Playfair Display', Georgia, serif",
+    fontBody: "'Inter', system-ui, sans-serif",
+    previewGradient: 'from-indigo-400 to-amber-300',
+  },
+  {
+    id: 'aurora',
+    name: 'Aurora Cyan & Lavender',
+    nameBn: 'অরোরা সায়ান ও ল্যাভেন্ডার',
+    description: 'Northern-lights glow: icy aqua blending into dreamy lavender over a deep night sky',
+    descriptionBn: 'নর্দার্ন লাইটসের আভা: বরফ-নীল অ্যাকোয়া ও স্বপ্নিল ল্যাভেন্ডার, গভীর রাতের আকাশে',
+    tag: 'Northern Lights',
+    primary: '#2dd4bf',        // aqua
+    primaryLight: '#5eead4',
+    primaryDark: '#14b8a6',
+    primaryRgb: '45, 212, 191',
+    accent: '#c084fc',         // lavender
+    accentLight: '#d8b4fe',
+    accentDark: '#a855f7',
+    accentRgb: '192, 132, 252',
+    bgBase: '#050a14',         // night sky
+    bgCard: '#0b1424',
+    fontHeading: "'Space Grotesk', 'Inter', system-ui, sans-serif",
+    fontBody: "'Inter', system-ui, sans-serif",
+    previewGradient: 'from-teal-400 to-purple-400',
+  },
+  {
+    id: 'rosegold',
+    name: 'Rose Gold & Plum',
+    nameBn: 'রোজ গোল্ড ও প্লাম',
+    description: 'Blush rose gold with soft peach shimmer on a velvety dark plum — warm and graceful',
+    descriptionBn: 'ব্লাশ রোজ গোল্ড ও নরম পিচ আভা, মখমলি গাঢ় প্লাম ব্যাকগ্রাউন্ডে — উষ্ণ ও মনোমুগ্ধকর',
+    tag: 'Boutique Blush',
+    primary: '#f0849c',        // rose gold pink
+    primaryLight: '#f5a3b6',
+    primaryDark: '#db5f7c',
+    primaryRgb: '240, 132, 156',
+    accent: '#f6c28b',         // peach champagne
+    accentLight: '#f9d4ab',
+    accentDark: '#e0a066',
+    accentRgb: '246, 194, 139',
+    bgBase: '#110811',         // dark plum
+    bgCard: '#1d0f1d',
+    fontHeading: "'Cinzel', 'Playfair Display', Georgia, serif",
+    fontBody: "'Inter', system-ui, sans-serif",
+    previewGradient: 'from-pink-400 to-orange-200',
+  },
+  {
+    id: 'mocha',
+    name: 'Mocha Caramel & Terracotta',
+    nameBn: 'মোকা ক্যারামেল ও টেরাকোটা',
+    description: 'Cosy café palette: golden caramel and terracotta spice over rich roasted mocha',
+    descriptionBn: 'ক্যাফে-স্টাইল উষ্ণ প্যালেট: সোনালী ক্যারামেল ও টেরাকোটা, গাঢ় রোস্টেড মোকার উপর',
+    tag: 'Artisan Café',
+    primary: '#e0a85e',        // caramel
+    primaryLight: '#ebc184',
+    primaryDark: '#c88a3c',
+    primaryRgb: '224, 168, 94',
+    accent: '#e07a5f',         // terracotta
+    accentLight: '#ea9984',
+    accentDark: '#c45d43',
+    accentRgb: '224, 122, 95',
+    bgBase: '#0e0a07',         // roasted mocha
+    bgCard: '#1a130e',
+    fontHeading: "'Playfair Display', Georgia, serif",
+    fontBody: "'Inter', system-ui, sans-serif",
+    previewGradient: 'from-amber-400 to-orange-500',
   },
 ];
 
@@ -205,6 +310,12 @@ export function generateThemeCSS(
 
   --theme-font-heading: ${fontHeading};
   --theme-font-body: ${fontBody};
+
+  /* Readable deep tones of this theme's own colours for text on light surfaces */
+  --tl-primary-ink: color-mix(in srgb, ${primaryHex} 74%, #000);
+  --tl-accent-ink: color-mix(in srgb, ${accentHex} 70%, #000);
+  --tl-surface: ${bgCardHex};
+  --tl-recess: color-mix(in srgb, ${bgBaseHex} 82%, ${primaryHex} 3%);
 }
 
 /* 1. Base Canvas & Executive Typography */
@@ -236,7 +347,7 @@ main,
 [class*="dark:bg-slate-900"],
 div[class*="bg-slate-900"],
 div[class*="dark:bg-slate-900"] {
-  background-color: #ffffff !important;
+  background-color: var(--tl-surface) !important;
   color: #0f172a !important;
   border-color: #e2e8f0 !important;
   box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.05), 0 1px 3px 0 rgba(15, 23, 42, 0.04) !important;
@@ -246,7 +357,7 @@ div[class*="dark:bg-slate-900"] {
 [class*="bg-slate-900"] [class*="bg-slate-950"],
 [class*="dark:bg-slate-900"] [class*="bg-slate-950"],
 [class*="bg-slate-900"] [class*="bg-slate-900"] {
-  background-color: #f8fafc !important;
+  background-color: var(--tl-recess) !important;
   border-color: #e2e8f0 !important;
 }
 
@@ -258,8 +369,8 @@ div[class*="from-slate-950"],
 section[class*="from-slate-950"],
 div[class*="from-slate-900"],
 section[class*="from-slate-900"] {
-  background-image: linear-gradient(135deg, rgba(var(--theme-primary-rgb), 0.08), #ffffff 50%, rgba(var(--theme-accent-rgb), 0.06)) !important;
-  background-color: #ffffff !important;
+  background-image: linear-gradient(135deg, rgba(var(--theme-primary-rgb), 0.10), var(--tl-surface) 50%, rgba(var(--theme-accent-rgb), 0.08)) !important;
+  background-color: var(--tl-surface) !important;
   border-color: #e2e8f0 !important;
 }
 
@@ -267,7 +378,7 @@ section[class*="from-slate-900"] {
 aside,
 aside [class*="bg-slate-950"],
 [class*="bg-slate-950"][class*="border-r"] {
-  background-color: #ffffff !important;
+  background-color: var(--tl-surface) !important;
   border-color: #e2e8f0 !important;
 }
 
@@ -275,7 +386,7 @@ aside [class*="bg-slate-950"],
 aside [class*="rounded-2xl"][class*="from-emerald-950"],
 aside [class*="rounded-2xl"][class*="bg-slate-100"] {
   background-image: none !important;
-  background-color: #f8fafc !important;
+  background-color: var(--tl-recess) !important;
   border-color: #cbd5e1 !important;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04) !important;
 }
@@ -354,14 +465,14 @@ header[class*="bg-slate-950"] {
 [class*="text-emerald-300"],
 [class*="text-teal-400"],
 [class*="text-teal-300"] {
-  color: #047857 !important; /* Deep emerald-700 (7.5:1 AAA contrast) */
+  color: var(--tl-primary-ink) !important; /* Deep emerald-700 (7.5:1 AAA contrast) */
 }
 
 [class*="text-amber-400"],
 [class*="text-amber-300"],
 [class*="text-amber-200"],
 [class*="text-gold-400"] {
-  color: #b45309 !important; /* Deep amber-700 (6.2:1 AAA contrast) */
+  color: var(--tl-accent-ink) !important; /* Deep amber-700 (6.2:1 AAA contrast) */
 }
 
 [class*="text-rose-400"],
@@ -424,7 +535,7 @@ button[class*="bg-slate-900"],
 a[class*="bg-slate-900"],
 button[class*="bg-slate-950"],
 a[class*="bg-slate-950"] {
-  background-color: #ffffff !important;
+  background-color: var(--tl-surface) !important;
   border: 1px solid #cbd5e1 !important;
   color: #1e293b !important;
   box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05) !important;
@@ -451,7 +562,7 @@ button:not([class*="from-"]):not([class*="bg-emerald"]):not([class*="bg-amber"])
 [class*="bg-emerald-500/10"],
 [class*="bg-emerald-500/20"] {
   background-color: rgba(var(--theme-primary-rgb), 0.12) !important;
-  color: #047857 !important;
+  color: var(--tl-primary-ink) !important;
   border-color: rgba(var(--theme-primary-rgb), 0.3) !important;
 }
 
@@ -459,7 +570,7 @@ button:not([class*="from-"]):not([class*="bg-emerald"]):not([class*="bg-amber"])
 [class*="bg-amber-500/10"],
 [class*="bg-amber-500/20"] {
   background-color: rgba(var(--theme-accent-rgb), 0.12) !important;
-  color: #b45309 !important;
+  color: var(--tl-accent-ink) !important;
   border-color: rgba(var(--theme-accent-rgb), 0.3) !important;
 }
 
@@ -474,21 +585,21 @@ button:not([class*="from-"]):not([class*="bg-emerald"]):not([class*="bg-amber"])
 /* 11. Metric Card Badges & Indicators */
 span[class*="border-emerald-"][class*="rounded-full"] {
   background-color: rgba(var(--theme-primary-rgb), 0.14) !important;
-  color: #047857 !important;
+  color: var(--tl-primary-ink) !important;
   border-color: rgba(var(--theme-primary-rgb), 0.35) !important;
   font-weight: 700 !important;
 }
 
 span[class*="border-amber-"][class*="rounded-full"] {
   background-color: rgba(var(--theme-accent-rgb), 0.14) !important;
-  color: #b45309 !important;
+  color: var(--tl-accent-ink) !important;
   border-color: rgba(var(--theme-accent-rgb), 0.35) !important;
   font-weight: 700 !important;
 }
 
 span[class*="border-teal-"][class*="rounded-full"] {
   background-color: rgba(var(--theme-primary-rgb), 0.14) !important;
-  color: #047857 !important;
+  color: var(--tl-primary-ink) !important;
   border-color: rgba(var(--theme-primary-rgb), 0.35) !important;
   font-weight: 700 !important;
 }
@@ -524,28 +635,28 @@ div[class*="from-emerald-950"] [class*="text-amber-300"] {
 
 div[class*="from-emerald-950"] p,
 div[class*="from-emerald-950"] [class*="text-emerald-200"] {
-  color: #047857 !important;
+  color: var(--tl-primary-ink) !important;
   font-weight: 600 !important;
 }
 
 div[class*="from-emerald-950"] div[class*="bg-emerald-800"] {
   background-color: rgba(var(--theme-primary-rgb), 0.14) !important;
   border: 1px solid rgba(var(--theme-primary-rgb), 0.35) !important;
-  color: #047857 !important;
+  color: var(--tl-primary-ink) !important;
 }
 
 div[class*="from-emerald-950"] div[class*="bg-emerald-800"] span {
-  color: #047857 !important;
+  color: var(--tl-primary-ink) !important;
   font-weight: 700 !important;
 }
 
 div[class*="from-emerald-950"] div[class*="bg-emerald-800"] span[class*="animate-pulse"] {
-  background-color: #047857 !important;
+  background-color: var(--tl-primary-ink) !important;
 }
 
 /* 14. Inputs, Selects & Textareas */
 input, select, textarea {
-  background-color: #ffffff !important;
+  background-color: var(--tl-surface) !important;
   color: #0f172a !important;
   border-color: #cbd5e1 !important;
 }
@@ -573,7 +684,7 @@ input:focus, select:focus, textarea:focus {
 /* 16. Tables & Data Grids */
 table thead,
 table thead tr {
-  background-color: #f8fafc !important;
+  background-color: var(--tl-recess) !important;
   border-bottom: 2px solid #cbd5e1 !important;
 }
 
@@ -587,7 +698,7 @@ table tbody tr {
 }
 
 table tbody tr:hover {
-  background-color: #f8fafc !important;
+  background-color: var(--tl-recess) !important;
 }
 
 /* Table Footer Summary Row */
@@ -622,7 +733,7 @@ div[class*="border-t"] span[class*="flex"] {
 /* 17. Modals & Dialogs */
 [class*="fixed"][class*="z-50"] [class*="bg-slate-900"],
 [class*="fixed"][class*="z-[100]"] [class*="bg-slate-900"] {
-  background-color: #ffffff !important;
+  background-color: var(--tl-surface) !important;
   border-color: #e2e8f0 !important;
   color: #0f172a !important;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.15) !important;

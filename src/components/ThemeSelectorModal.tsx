@@ -145,8 +145,8 @@ export default function ThemeSelectorModal() {
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {language === 'bn'
-                  ? '৬টি প্রফেশনাল থিম থেকে বেছে নিন বা নিজের মনের মতো কালার এডিট করুন। আপনার আইডিতে সেভ থাকবে।'
-                  : 'Choose from 6 curated luxury presets or customize your own colors. Persisted to your user ID.'}
+                  ? `${presets.length}টি প্রফেশনাল থিম থেকে বেছে নিন বা নিজের মনের মতো কালার এডিট করুন। আপনার আইডিতে সেভ থাকবে।`
+                  : `Choose from ${presets.length} curated luxury presets or customize your own colors. Persisted to your user ID.`}
               </p>
             </div>
           </div>
@@ -169,7 +169,7 @@ export default function ThemeSelectorModal() {
               }`}
           >
             <Layers className="w-3.5 h-3.5" />
-            <span>{language === 'bn' ? '৬টি লাক্সারি প্রিসেট' : '6 Curated Presets'}</span>
+            <span>{language === 'bn' ? `${presets.length}টি লাক্সারি প্রিসেট` : `${presets.length} Curated Presets`}</span>
           </button>
 
           <button
